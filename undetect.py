@@ -526,6 +526,11 @@ def main():
     p_info = sub.add_parser("analyze", help="show metadata info for an image")
     p_info.add_argument("input")
 
+    p_diag = sub.add_parser("diagnose", help="process + show quality/frequency diagnostics")
+    p_diag.add_argument("input")
+    p_diag.add_argument("-o", "--output")
+    p_diag.add_argument("-s", "--strength", choices=list(STRENGTH_PROFILES), default="medium")
+
     args, extra = parser.parse_known_args()
     if args.command is None and len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         out = process_file(sys.argv[1], strength="medium")
@@ -555,6 +560,10 @@ def main():
         import json
         info = analyze(args.input)
         print(json.dumps(info, indent=2, default=str))
+    elif args.command == "diagnose":
+        import json
+        report = diagnose(args.input, args.output, args.strength)
+        print(json.dumps(report, indent=2, default=str))
     else:
         parser.print_help()
 
