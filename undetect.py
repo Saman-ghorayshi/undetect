@@ -137,50 +137,56 @@ def resize_cycle(img, factor=0.72, cycles=1):
 
 def dct_band_perturb(arr, band_lo=0.4, band_hi=0.8, strength=0.5):
     """
-    DCT-domain frequency-band perturbation. Targets the specific frequency
-    bands where AI-generated fingerprints concentrate (mid-high per FBA2D,
-    arxiv 2512.09264) without touching the DC/low bands (brightness,
-    structure) or the very high bands (fine detail).
+    DCT-domain frequency-band perturbation. Targets the mid-high frequency
+    bands where AI-generated fingerprints concentrate (FBA2D, arxiv 2512.09264)
+    without touching DC/low bands (brightness, structure) or very high bands
+    (fine detail).
 
-    Two operations in the target band:
-    - attenuate: scale coefficients down by `strength` (removes the AI
-      fingerprint energy the way a lowpass does, but surgical)
-    - perturb: add small random noise to break regularity
-
-    Works on 8x8 blocks (same as JPEG DCT structure).
+    Vectorized: processes all 8x8 blocks at once via stride tricks instead of
+    a python double-for loop. Memory-light: operates per-channel.
     """
     if strength <= 0:
         return arr
-    out = np.zeros_like(arr, dtype=np.float32)
     h, w = arr.shape[:2]
+    hc, wc = h - (h % 8), w - (w % 8)
 
     ucord = np.arange(8)
     uy, ux = np.meshgrid(ucord, ucord, indexing='ij')
     freq = np.sqrt((ux / 8.0)**2 + (uy / 8.0)**2)
     band_mask = (freq >= band_lo) & (freq <= band_hi)
+    atten = np.ones((8, 8), dtype=np.float32)
+    atten[band_mask] = 1.0 - strength
 
-    for c in range(arr.shape[2]) if arr.ndim == 3 else [0]:
-        channel = arr[:, :, c] if arr.ndim == 3 else arr
-        ch = channel.astype(np.float32).copy()
-        for y in range(0, h - 7, 8):
-            for x in range(0, w - 7, 8):
-                block = ch[y:y+8, x:x+8]
-                coeffs = dctn(block, type=2, norm='ortho')
-                # attenuate target band (reduce fingerprint energy)
-                atten = np.ones((8, 8), dtype=np.float32)
-                atten[band_mask] = 1.0 - strength
-                # add random perturbation to break regularity
-                noise = np.zeros((8, 8), dtype=np.float32)
-                noise[band_mask] = np.random.normal(0, strength * 2,
-                                                     size=band_mask.sum())
-                coeffs = coeffs * atten + noise
-                ch[y:y+8, x:x+8] = idctn(coeffs, type=2, norm='ortho')
+    out = arr.copy()
+    nh, nw = hc // 8, wc // 8
+
+    channels = range(arr.shape[2]) if arr.ndim == 3 else [0]
+    for c in channels:
+        ch = arr[:, :, c].astype(np.float32) if arr.ndim == 3 else arr.astype(np.float32)
+        working = ch[:hc, :wc].reshape(nh, 8, nw, 8).swapaxes(1, 2)
+        blocks = working.reshape(nh * nw, 8, 8)
+
+        coeffs = dctn(blocks, axes=(1, 2), type=2, norm='ortho')
+        perturb = np.zeros_like(coeffs)
+        perturb[:, band_mask] = np.random.normal(
+            0, strength * 2, size=(coeffs.shape[0], band_mask.sum()))
+        coeffs = coeffs * atten + perturb
+        blocks = idctn(coeffs, axes=(1, 2), type=2, norm='ortho')
+
+        working = blocks.reshape(nh, nw, 8, 8).swapaxes(1, 2).reshape(hc, wc)
+        result = ch.copy()
+        result[:hc, :wc] = working
+        if hc < h:
+            result[hc:] = ch[hc:]
+        if wc < w:
+            result[:, wc:] = ch[:, wc:]
+
         if arr.ndim == 3:
-            out[:, :, c] = ch
+            out[:, :, c] = np.clip(result, 0, 255).astype(np.uint8)
         else:
-            out = ch
+            out = np.clip(result, 0, 255).astype(np.uint8)
 
-    return np.clip(out, 0, 255).astype(np.uint8)
+    return out
 
 
 def color_jitter(img, jitter=0.06, saturation=1.03):
