@@ -189,6 +189,48 @@ def dct_band_perturb(arr, band_lo=0.4, band_hi=0.8, strength=0.5):
     return out
 
 
+def fft_freq_attack(arr, band_lo=0.3, band_hi=0.75, strength=0.6):
+    """
+    Whole-image FFT frequency attack inspired by FBA2D (arxiv 2512.09264).
+    Surgically attenuates the mid-high frequency band where AI fingerprints
+    concentrate, preserving low frequencies (structure) and very high
+    frequencies (authentic detail).
+
+    Works on luminance only to avoid color shifts. O(n log n), single FFT.
+    """
+    if strength <= 0:
+        return arr
+
+    h, w = arr.shape[:2]
+    gray = arr.astype(np.float32).mean(axis=2) if arr.ndim == 3 else arr.astype(np.float32)
+
+    f = np.fft.fft2(gray)
+    fshift = np.fft.fftshift(f)
+    mag = np.abs(fshift)
+    phase = np.angle(fshift)
+
+    cy, cx = h // 2, w // 2
+    yy = np.arange(h) - cy
+    xx = np.arange(w) - cx
+    yy, xx = np.meshgrid(yy, xx, indexing='ij')
+    dist = np.sqrt((yy / (h / 2))**2 + (xx / (w / 2))**2)
+
+    band = (dist >= band_lo) & (dist <= band_hi)
+    atten = np.ones_like(dist, dtype=np.float32)
+    atten[band] = 1.0 - strength
+
+    mag = mag * atten
+    fshift = mag * np.exp(1j * phase)
+    f = np.fft.ifftshift(fshift)
+    gray_out = np.real(np.fft.ifft2(f))
+
+    if arr.ndim == 3:
+        diff = gray_out - gray
+        out = np.clip(arr.astype(np.float32) + diff[:, :, np.newaxis], 0, 255)
+        return out.astype(np.uint8)
+    return np.clip(gray_out, 0, 255).astype(np.uint8)
+
+
 def color_jitter(img, jitter=0.06, saturation=1.03):
     """Contrast/saturation only, no brightness nudge. Avoids darkening."""
     contrast = 1.0 + np.random.uniform(-jitter, jitter)
