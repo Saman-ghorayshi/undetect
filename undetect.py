@@ -5,10 +5,11 @@ Pipeline order and what each stage targets:
 1. strip metadata    -> EXIF/XMP/C2PA/IPTC provenance
 2. color jitter      -> histogram consistency (contrast/sat only, no brightness)
 3. resize cycle      -> pixel-level fingerprint, texture regularity
-4. film grain        -> smooth micro-pixel patterns from diffusion
-5. adversarial noise -> classifier confidence score shift
-6. fft lowpass       -> frequency-domain artifact signatures
-7. jpeg roundtrip    -> DCT coefficient scrambling (most effective single stage)
+4. fft freq attack   -> whole-image frequency band attenuation (FBA2D, arxiv 2512.09264)
+5. shaped noise      -> camera-like 1/f noise fills the spectral gap AI images lack
+6. film grain        -> smooth micro-pixel patterns from diffusion
+7. dct band perturb  -> block-level DCT coefficient scrambling in mid-high band
+8. jpeg roundtrip    -> DCT coefficient scrambling, single pass to preserve quality
 """
 
 import io
@@ -286,7 +287,8 @@ def color_jitter(img, jitter=0.06, saturation=1.03):
 def process_image(img, strength="medium", skip_metadata=False,
                   skip_grain=False, skip_jpeg=False,
                   skip_resize=False, skip_dct=False,
-                  skip_color=False):
+                  skip_color=False, skip_fft=False,
+                  skip_shaped_noise=False):
     if strength not in STRENGTH_PROFILES:
         raise ValueError(f"strength must be one of {list(STRENGTH_PROFILES)}")
     cfg = STRENGTH_PROFILES[strength]
@@ -300,6 +302,11 @@ def process_image(img, strength="medium", skip_metadata=False,
 
     arr = np.array(img)
 
+    if not skip_fft and cfg["fft_strength"] > 0:
+        arr = fft_freq_attack(arr, cfg["fft_band_lo"], cfg["fft_band_hi"],
+                             cfg["fft_strength"])
+    if not skip_shaped_noise and cfg["shaped_noise_amount"] > 0:
+        arr = shaped_noise(arr, cfg["shaped_noise_amount"])
     if not skip_grain:
         arr = add_film_grain(arr, cfg["grain_amount"])
     if not skip_dct and cfg["dct_strength"] > 0:
@@ -395,6 +402,8 @@ def main():
     p_proc.add_argument("--skip-resize", action="store_true")
     p_proc.add_argument("--skip-dct", action="store_true")
     p_proc.add_argument("--skip-color", action="store_true")
+    p_proc.add_argument("--skip-fft", action="store_true")
+    p_proc.add_argument("--skip-shaped-noise", action="store_true")
 
     p_batch = sub.add_parser("batch", help="process all images in a directory")
     p_batch.add_argument("input_dir")
@@ -419,6 +428,8 @@ def main():
             skip_resize=args.skip_resize,
             skip_dct=args.skip_dct,
             skip_color=args.skip_color,
+            skip_fft=args.skip_fft,
+            skip_shaped_noise=args.skip_shaped_noise,
         )
         print(f"saved: {out}")
     elif args.command == "batch":
