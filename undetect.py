@@ -231,6 +231,38 @@ def fft_freq_attack(arr, band_lo=0.3, band_hi=0.75, strength=0.6):
     return np.clip(gray_out, 0, 255).astype(np.uint8)
 
 
+def shaped_noise(arr, amount=5):
+    """
+    Inject camera-like high-frequency noise to fill the spectral gap that
+    detectors flag in AI images. Instead of white gaussian noise (uniform
+    spectrum), we shape the noise to 1/f (pink-ish) which matches real camera
+    sensor noise better. Done in frequency domain: one FFT, shape, one IFFT.
+    """
+    if amount <= 0:
+        return arr
+
+    h, w = arr.shape[:2]
+    noise = np.random.randn(h, w).astype(np.float32)
+    f = np.fft.fft2(noise)
+    fshift = np.fft.fftshift(f)
+
+    cy, cx = h // 2, w // 2
+    yy = np.arange(h) - cy
+    xx = np.arange(w) - cx
+    yy, xx = np.meshgrid(yy, xx, indexing='ij')
+    dist = np.sqrt((yy / (h / 2))**2 + (xx / (w / 2))**2) + 1e-6
+
+    shape = 1.0 / (dist ** 0.5)
+    fshift = fshift * shape
+    noise_out = np.real(np.fft.ifft2(np.fft.ifftshift(fshift)))
+    noise_out = noise_out / (np.abs(noise_out).max() + 1e-6) * amount
+
+    if arr.ndim == 3:
+        out = np.clip(arr.astype(np.float32) + noise_out[:, :, np.newaxis], 0, 255)
+        return out.astype(np.uint8)
+    return np.clip(arr.astype(np.float32) + noise_out, 0, 255).astype(np.uint8)
+
+
 def color_jitter(img, jitter=0.06, saturation=1.03):
     """Contrast/saturation only, no brightness nudge. Avoids darkening."""
     contrast = 1.0 + np.random.uniform(-jitter, jitter)
