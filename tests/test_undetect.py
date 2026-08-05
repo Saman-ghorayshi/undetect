@@ -17,6 +17,11 @@ from undetect import (
     resize_cycle,
     dct_band_perturb,
     color_jitter,
+    fft_freq_attack,
+    shaped_noise,
+    compute_psnr,
+    freq_spectrum,
+    diagnose,
     process_image,
     process_file,
     batch_process,
@@ -47,7 +52,6 @@ def make_image_file(path, size=(50, 50), format="JPEG"):
 
 def test_strip_metadata_returns_same_pixels():
     img = make_test_image((30, 30))
-    # add fake metadata
     img.info["exif"] = b"fake_exif_data"
     clean = strip_metadata(img)
     assert np.array_equal(np.array(img), np.array(clean))
@@ -120,14 +124,11 @@ def test_dct_zero_strength_no_change():
     assert np.array_equal(arr, out)
 
 def test_dct_preserves_brightness():
-    """DCT perturbation should not change overall brightness (DC untouched)."""
     arr = np.full((32, 32, 3), 128, dtype=np.uint8)
     out = dct_band_perturb(arr, band_lo=0.4, band_hi=0.8, strength=0.5)
-    # DC coefficient is untouched, brightness should stay ~same
     assert abs(float(out.mean()) - 128.0) < 8.0
 
 def test_dct_preserves_low_freq():
-    """Low frequency content (structure) should pass through mostly intact."""
     arr = np.full((32, 32, 3), 128, dtype=np.uint8)
     out = dct_band_perturb(arr, band_lo=0.4, band_hi=0.8, strength=0.3)
     assert np.abs(out.astype(float) - arr.astype(float)).mean() < 10.0
@@ -139,6 +140,53 @@ def test_color_jitter_returns_image():
     out = color_jitter(img, jitter=0.1, saturation=1.05)
     assert isinstance(out, Image.Image)
     assert out.size == img.size
+
+
+# --- FFT frequency attack tests ---
+
+def test_fft_changes_pixels():
+    arr = np.random.randint(0, 256, (64, 64, 3), dtype=np.uint8)
+    out = fft_freq_attack(arr, band_lo=0.3, band_hi=0.75, strength=0.6)
+    assert not np.array_equal(arr, out)
+
+def test_fft_preserves_shape():
+    arr = np.random.randint(0, 256, (32, 32, 3), dtype=np.uint8)
+    out = fft_freq_attack(arr, band_lo=0.3, band_hi=0.75, strength=0.6)
+    assert out.shape == arr.shape
+
+def test_fft_zero_strength_no_change():
+    arr = np.random.randint(0, 256, (32, 32, 3), dtype=np.uint8)
+    out = fft_freq_attack(arr, band_lo=0.3, band_hi=0.75, strength=0)
+    assert np.array_equal(arr, out)
+
+def test_fft_preserves_brightness():
+    arr = np.full((32, 32, 3), 128, dtype=np.uint8)
+    out = fft_freq_attack(arr, band_lo=0.3, band_hi=0.75, strength=0.6)
+    assert abs(float(out.mean()) - 128.0) < 5.0
+
+
+# --- shaped noise tests ---
+
+def test_shaped_noise_changes_pixels():
+    arr = np.full((50, 50, 3), 100, dtype=np.uint8)
+    out = shaped_noise(arr, amount=5)
+    assert not np.array_equal(arr, out)
+
+def test_shaped_noise_preserves_range():
+    arr = np.random.randint(0, 256, (64, 64, 3), dtype=np.uint8)
+    out = shaped_noise(arr, amount=10)
+    assert out.min() >= 0
+    assert out.max() <= 255
+
+def test_shaped_noise_zero_amount_no_change():
+    arr = np.full((20, 20, 3), 100, dtype=np.uint8)
+    out = shaped_noise(arr, amount=0)
+    assert np.array_equal(arr, out)
+
+def test_shaped_noise_preserves_shape():
+    arr = np.random.randint(0, 256, (32, 32, 3), dtype=np.uint8)
+    out = shaped_noise(arr, amount=5)
+    assert out.shape == arr.shape
 
 # --- full pipeline tests ---
 
@@ -167,8 +215,8 @@ def test_process_image_skip_all():
                         skip_metadata=True, skip_grain=True,
                         skip_jpeg=True, skip_resize=True,
                         skip_dct=True,
-                        skip_color=True)
-    # metadata strip still ran structure change, but pixels preserved
+                        skip_color=True, skip_fft=True,
+                        skip_shaped_noise=True)
     assert out.size == (30, 30)
 
 def test_process_image_different_from_input():
@@ -193,7 +241,7 @@ def test_process_file_auto_name():
 def test_process_file_invalid_path():
     try:
         process_file("nonexistent.jpg")
-        assert False
+        assert False, "should have raised"
     except (FileNotFoundError, OSError):
         pass
 
@@ -225,6 +273,48 @@ def test_analyze_metadata_returns_dict():
         assert "has_exif" in info
         assert "format" in info
 
+
+# --- PSNR test ---
+
+def test_psnr_identical_images():
+    """PSNR of identical images should be infinity."""
+    arr = np.random.randint(0, 256, (30, 30, 3), dtype=np.uint8)
+    img = Image.fromarray(arr, "RGB")
+    psnr = compute_psnr(img, img)
+    assert psnr == float("inf")
+
+def test_psnr_different_images():
+    """PSNR of different images should be finite and reasonable."""
+    arr1 = np.full((30, 30, 3), 100, dtype=np.uint8)
+    arr2 = np.full((30, 30, 3), 110, dtype=np.uint8)
+    psnr = compute_psnr(Image.fromarray(arr1, "RGB"), Image.fromarray(arr2, "RGB"))
+    assert 20 < psnr < 60
+
+
+# --- freq spectrum test ---
+
+def test_freq_spectrum_returns_arrays():
+    arr = np.random.randint(0, 256, (64, 64, 3), dtype=np.uint8)
+    freqs, mags = freq_spectrum(arr)
+    assert len(freqs) == len(mags)
+    assert len(freqs) == 33  # 0..32 inclusive (min(h/2, w/2) + 1)
+
+
+# --- diagnose test ---
+
+def test_diagnose_returns_report():
+    with tempfile.TemporaryDirectory() as tmp:
+        inp = make_image_file(os.path.join(tmp, "face.jpg"), size=(100, 100))
+        out = os.path.join(tmp, "clean.jpg")
+        report = diagnose(inp, out, strength="light")
+        assert "psnr_db" in report
+        assert "brightness_delta" in report
+        assert "band_reduction_pct" in report
+        assert "quality_ok" in report
+        assert report["quality_ok"] is True
+        assert os.path.exists(out)
+
+
 # --- CLI smoke test ---
 
 def test_cli_smoke():
@@ -239,6 +329,20 @@ def test_cli_smoke():
         )
         assert result.returncode == 0, result.stderr.decode()
         assert os.path.exists(out)
+
+def test_cli_diagnose():
+    import subprocess
+    with tempfile.TemporaryDirectory() as tmp:
+        inp = make_image_file(os.path.join(tmp, "test.jpg"), size=(80, 80))
+        out = os.path.join(tmp, "out.jpg")
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).parent.parent / "undetect.py"),
+             "diagnose", inp, "-o", out, "--strength", "light"],
+            capture_output=True, timeout=30
+        )
+        assert result.returncode == 0, result.stderr.decode()
+        assert os.path.exists(out)
+        assert b"psnr_db" in result.stdout
 
 # --- edge cases ---
 
