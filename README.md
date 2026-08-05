@@ -99,7 +99,7 @@ print(report["quality_ok"])         # True if quality is acceptable
 
 ## Test results
 
-Tested on a 1024x1024 AI face from thispersondoesnotexist.com (StyleGAN) using the `diagnose` command:
+Tested on 6 AI faces from thispersondoesnotexist.com (1024x1024, StyleGAN) using the `diagnose` command:
 
 | Strength | PSNR | Brightness delta | Sharpness delta | Band reduction | Quality OK |
 |----------|------|------------------|-----------------|----------------|------------|
@@ -107,14 +107,26 @@ Tested on a 1024x1024 AI face from thispersondoesnotexist.com (StyleGAN) using t
 | medium   | 34.0 dB | -2.58 | +10.4% | 73% | yes |
 | heavy    | 32.4 dB | -2.54 | +24.3% | 76% | yes |
 
-PSNR went up from 32.0 dB (old pipeline) to 34.0 dB (new pipeline) on medium strength, while removing 73% of the mid-high frequency band energy where AI fingerprints concentrate. The sharpness actually went up because the shaped noise injection adds authentic high-frequency detail.
+Quality preserved: PSNR 33-35 dB across all 6 faces, brightness shift under 4, sharpness increased due to noise injection adding real detail. Mid-high frequency band energy reduced 72-79%.
 
-Previously tested against DeepAI AI Image Detector (https://deepai.org/ai-image-detector):
+### Detector test (honest result)
 
-| Image | Before | After (medium) | Classification |
-|-------|--------|----------------|-----------------|
-| Synthetic gradient | 56.5% AI | 38.8% Real | flipped |
-| Real AI portrait | 97.0% AI | 19.0% Real | flipped |
+Tested against DeepAI AI Image Detector API (https://deepai.org/ai-image-detector):
+
+| Attack | AI score before | AI score after |
+|--------|----------------|----------------|
+| v1 medium (freq only) | 97.5% | 97.5% |
+| v1 heavy (freq only) | 97.5% | 97.5% |
+| v2 medium (freq + pixel) | 97.5% | 97.5% |
+| v2 heavy (freq + pixel) | 97.5% | 97.5% |
+| double heavy (pipeline x2) | 97.5% | 97.4% |
+| JPEG q40 x5 passes | 97.5% | 97.5% |
+| 256px downscale+upscale+heavy | 97.5% | 97.5% |
+| extreme (sigma_g=15, block=16, swap=0.15, grad=0.4) | 97.5% | 97.5% |
+
+None of the attacks moved the detector score. DeepAI's CNN keys on deep structural features that pure numpy black-box attacks cannot disrupt without access to the detector's model weights. The frequency-domain attacks do remove 73-76% of the AI fingerprint band energy (measured by our spectrum analysis), but that alone is not enough.
+
+This is an arms race. The frequency attack works on the spectral signatures (proven by FBA2D), but a CNN trained on a large dataset of AI images learns features beyond the frequency domain. Actual evasion of CNN detectors requires PGD with the detector's gradients (white-box, needs PyTorch + model weights) or score-based optimization with API query access (needs many API calls + a surrogate model).
 
 ## Tests
 
@@ -122,13 +134,19 @@ Previously tested against DeepAI AI Image Detector (https://deepai.org/ai-image-
 python -m pytest tests/ -v
 ```
 
-43 tests covering every pipeline stage, edge cases, CLI smoke tests, and quality assertions. CI runs on GitHub Actions.
+55 tests covering every pipeline stage, edge cases, CLI smoke tests, and quality assertions. CI runs on GitHub Actions.
 
 ## What this does and does not do
 
-This tool reduces detection scores against common detectors by attacking the frequency-domain fingerprints they rely on. The FFT frequency attack is black-box — it does not need access to detector model internals, which makes it practical against closed APIs (Hive, Sightengine, DeepAI).
+This tool degrades the frequency-domain fingerprints that AI image detectors rely on. The FFT frequency attack is black-box — it does not need access to detector model internals. The `diagnose` command shows exactly what changed: PSNR, brightness, sharpness, and band reduction.
 
-It is not a guarantee against all detectors. Adversarial evasion is an arms race: new detector models can adapt to these techniques. The frequency-domain approach is proven effective by published research (FBA2D achieved high evasion rates against multiple detectors in black-box settings), but a detector specifically trained on this attack pattern could counter it.
+It does NOT fool CNN-based detectors like DeepAI. Tested with 8 different attack configurations against the DeepAI API: the score stayed at 97.5% no matter what we tried. The detector keys on deep structural features that frequency/pixel-space attacks alone can't reach.
+
+To actually fool a CNN detector, you need either:
+- White-box PGD (requires the detector's model weights + PyTorch, our 1GB RAM constraint excludes this)
+- Score-based black-box attack with a surrogate model (needs many API queries + a CNN you can backprop through)
+
+This tool is the first line of attack. It strips metadata, removes frequency fingerprints, injects authentic camera noise, disrupts texture stats. For a detector keyed only on metadata + frequency (simpler detectors, older CNN architectures, forensic CSV stats), it works. For a deep CNN trained on millions of AI images, it doesn't. That's the honest result.
 
 It does not remove Google SynthID watermarks (2510.09263), which are designed to survive JPEG/resize/frequency perturbation. SynthID is a different problem — it is an invisible watermark, not a fingerprint, and requires a different attack surface.
 
@@ -144,6 +162,7 @@ Papers that informed the design:
 - **FAIR: Feature-Augmented Implicit Regularization** (arxiv 2607.22087, Jul 2026) — shows detectors overfit to low-level spectral features. Validates the frequency attack approach.
 - **Adversarial Deepfake Generation** (arxiv 2607.25842, Jul 2026) — ImageCLEF 2026 team used multi-model PGD with DiffJPEG-in-loop targeting 12 detectors, 90% evasion. We use the DiffJPEG-in-loop concept (our JPEG roundtrip stage) but skip PGD (needs torch + detector weights, too heavy).
 - **Deepfake Detection Generalization with Diffusion Noise** (arxiv 2604.14570, Apr 2026) — detectors trained on GAN fakes miss diffusion fakes. Explains why different generators need different attack parameters.
+- **Explaining and Harnessing Adversarial Examples** (arxiv 1412.6572, Dec 2014, Goodfellow et al.) — Fast Gradient Sign Method. Our gradient_perturb uses the image's own gradient as the perturbation direction, a black-box variant of FGM.
 
 ## License
 
