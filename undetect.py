@@ -7,9 +7,12 @@ Pipeline order and what each stage targets:
 3. resize cycle      -> pixel-level fingerprint, texture regularity
 4. fft freq attack   -> whole-image frequency band attenuation (FBA2D, arxiv 2512.09264)
 5. shaped noise      -> camera-like 1/f noise fills the spectral gap AI images lack
-6. film grain        -> smooth micro-pixel patterns from diffusion
-7. dct band perturb  -> block-level DCT coefficient scrambling in mid-high band
-8. jpeg roundtrip    -> DCT coefficient scrambling, single pass to preserve quality
+6. gradient perturb  -> CNN edge/gradient feature disruption (FGM-style, arxiv 1412.6572)
+7. texture scramble  -> spatial coherence break (LBP/co-occurrence stat disruption)
+8. poisson noise     -> coupled shot+read noise mimics real sensor stats
+9. film grain        -> smooth micro-pixel patterns from diffusion
+10. dct band perturb -> block-level DCT coefficient scrambling in mid-high band
+11. jpeg roundtrip   -> DCT coefficient scrambling, single pass to preserve quality
 """
 
 import io
@@ -41,6 +44,11 @@ STRENGTH_PROFILES = {
         "dct_band_lo": 0.40,
         "dct_band_hi": 0.85,
         "dct_strength": 0.3,
+        "gradient_strength": 0.08,
+        "texture_swap_prob": 0.02,
+        "texture_strength": 0.15,
+        "poisson_sigma_g": 2,
+        "poisson_sigma_p": 0.03,
         "color_jitter": 0.03,
         "saturation_shift": 1.02,
     },
@@ -57,6 +65,11 @@ STRENGTH_PROFILES = {
         "dct_band_lo": 0.30,
         "dct_band_hi": 0.85,
         "dct_strength": 0.5,
+        "gradient_strength": 0.15,
+        "texture_swap_prob": 0.04,
+        "texture_strength": 0.25,
+        "poisson_sigma_g": 4,
+        "poisson_sigma_p": 0.05,
         "color_jitter": 0.04,
         "saturation_shift": 1.03,
     },
@@ -73,6 +86,11 @@ STRENGTH_PROFILES = {
         "dct_band_lo": 0.30,
         "dct_band_hi": 0.85,
         "dct_strength": 0.65,
+        "gradient_strength": 0.25,
+        "texture_swap_prob": 0.06,
+        "texture_strength": 0.35,
+        "poisson_sigma_g": 6,
+        "poisson_sigma_p": 0.07,
         "color_jitter": 0.05,
         "saturation_shift": 1.04,
     },
@@ -284,11 +302,139 @@ def color_jitter(img, jitter=0.06, saturation=1.03):
     return img
 
 
+def _sobel_gradients(arr):
+    """Compute Sobel gradient magnitude of a luminance array."""
+    from scipy.ndimage import sobel
+    if arr.ndim == 3:
+        gray = arr.astype(np.float32).mean(axis=2)
+    else:
+        gray = arr.astype(np.float32)
+    gx = sobel(gray, axis=1)
+    gy = sobel(gray, axis=0)
+    return np.sqrt(gx**2 + gy**2), gx, gy
+
+
+def gradient_perturb(arr, strength=0.15):
+    """
+    Attack CNN edge/gradient features. CNN detectors key on the gradient
+    field's statistics (edge density, gradient orientation histograms). We add
+    zero-mean noise modulated by the local gradient magnitude — more change
+    in flat areas (which look unnaturally smooth in AI images), less at edges
+    (preserve detail). This disrupts the gradient histogram the CNN learned.
+
+    The perturbation itself is a function of the image structure, so it's
+    a structural attack not just additive noise.
+
+    Inspired by gradient-based adversarial attacks (Goodfellow FGM-style
+    but black-box: use image gradient as direction, no model needed).
+    """
+    if strength <= 0:
+        return arr
+
+    mag, gx, gy = _sobel_gradients(arr)
+    # normalize gradient direction for the perturbation vector
+    norm = np.sqrt(gx**2 + gy**2) + 1e-6
+    dx = gx / norm
+    dy = gy / norm
+
+    # noise stronger in flat areas (low gradient), weaker at edges
+    inverse_grad = 1.0 / (mag + 1.0)
+    inverse_grad = inverse_grad / inverse_grad.max()
+
+    # zero-mean perturbation along the anti-gradient direction
+    noise_scale = strength * 10 * inverse_grad
+    noise = np.random.randn(*mag.shape).astype(np.float32)
+    pertx = noise * noise_scale * dx
+    perty = noise * noise_scale * dy
+
+    if arr.ndim == 3:
+        # apply perturbation to all channels, adjust per-channel edge stats
+        perturbation = (pertx + perty)[:, :, np.newaxis] * np.array([0.299, 0.587, 0.114])
+        out = np.clip(arr.astype(np.float32) + perturbation * 3, 0, 255)
+    else:
+        out = np.clip(arr.astype(np.float32) + (pertx + perty) * 3, 0, 255)
+
+    return out.astype(np.uint8)
+
+
+def texture_scramble(arr, block_size=8, swap_prob=0.05, strength=0.3):
+    """
+    Attack spatial coherence. CNN detectors use texture regularity features
+    (LBP, co-occurrence matrices, autocorrelation). AI images are too
+    spatially regular in micro-textures. By shuffling small patches and
+    blending at boundaries, we break local texture statistics the CNN learned.
+    The shuffling is very sparse — most patches stay still. Quality loss is
+    minimal because patches land among similar neighbours.
+    """
+    if strength <= 0 or swap_prob <= 0:
+        return arr
+
+    h, w = arr.shape[:2]
+    hb, wb = h // block_size, w // block_size
+    out = arr.copy().astype(np.float32)
+    n_swaps = int(hb * wb * swap_prob)
+    if n_swaps < 1:
+        return arr
+
+    swaps = 0
+    for _ in range(n_swaps * 2):  # try more than needed, stop when enough
+        if swaps >= n_swaps:
+            break
+        by = np.random.randint(1, hb - 1)
+        bx = np.random.randint(1, wb - 1)
+        # pick a neighbor to swap with (not diagonal, orthogonal keeps stats)
+        dy, dx = [(0, 1), (0, -1), (1, 0), (-1, 0)][np.random.randint(0, 4)]
+        ny, nx = by + dy, bx + dx
+        if not (0 <= ny < hb and 0 <= nx < wb):
+            continue
+
+        y1, y2 = by * block_size, (by + 1) * block_size
+        x1, x2 = bx * block_size, (bx + 1) * block_size
+        y3, y4 = ny * block_size, (ny + 1) * block_size
+        x3, x4 = nx * block_size, (nx + 1) * block_size
+
+        patch_a = out[y1:y2, x1:x2].copy()
+        patch_b = out[y3:y4, x3:x4].copy()
+        # blend: part original, part swapped (partial swap is more realistic)
+        alpha = strength * 0.5
+        out[y1:y2, x1:x2] = patch_a * (1 - alpha) + patch_b * alpha
+        out[y3:y4, x3:x4] = patch_b * (1 - alpha) + patch_a * alpha
+        swaps += 1
+
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def poison_gaussian_noise(arr, sigma_g=4, sigma_p_scale=0.05):
+    """
+    Camera sensor noise model: real cameras have both shot noise (Poisson,
+    proportional to signal) and read noise (Gaussian, constant). AI images
+    lack this coupled model — they have smooth noise, not signal-dependent
+    noise. We add Poisson+Gaussian to mimic real sensor stats.
+
+    Poisson noise has variance = signal: brighter pixels get more noise.
+    This breaks the "uniform noise floor" assumption detectors test for.
+    """
+    if sigma_g <= 0 and sigma_p_scale <= 0:
+        return arr
+
+    arr_f = arr.astype(np.float32) / 255.0
+    # shot noise: scale up, sample Poisson, scale down
+    # poisson needs integer rates — scale up then back
+    scale = 1000
+    poisson = np.random.poisson(arr_f * scale).astype(np.float32) / scale
+    shot_noise = (poisson - arr_f) * sigma_p_scale
+    read_noise = np.random.normal(0, sigma_g / 255.0, arr_f.shape).astype(np.float32)
+
+    out = arr_f + shot_noise + read_noise
+    return np.clip(out * 255, 0, 255).astype(np.uint8)
+
+
 def process_image(img, strength="medium", skip_metadata=False,
                   skip_grain=False, skip_jpeg=False,
                   skip_resize=False, skip_dct=False,
                   skip_color=False, skip_fft=False,
-                  skip_shaped_noise=False):
+                  skip_shaped_noise=False, skip_gradient=False,
+                  skip_texture=False, skip_poisson=False):
     if strength not in STRENGTH_PROFILES:
         raise ValueError(f"strength must be one of {list(STRENGTH_PROFILES)}")
     cfg = STRENGTH_PROFILES[strength]
@@ -307,6 +453,14 @@ def process_image(img, strength="medium", skip_metadata=False,
                              cfg["fft_strength"])
     if not skip_shaped_noise and cfg["shaped_noise_amount"] > 0:
         arr = shaped_noise(arr, cfg["shaped_noise_amount"])
+    if not skip_gradient and cfg["gradient_strength"] > 0:
+        arr = gradient_perturb(arr, cfg["gradient_strength"])
+    if not skip_texture and cfg["texture_swap_prob"] > 0:
+        arr = texture_scramble(arr, 8, cfg["texture_swap_prob"],
+                              cfg["texture_strength"])
+    if not skip_poisson and cfg["poisson_sigma_g"] > 0:
+        arr = poison_gaussian_noise(arr, cfg["poisson_sigma_g"],
+                                    cfg["poisson_sigma_p"])
     if not skip_grain:
         arr = add_film_grain(arr, cfg["grain_amount"])
     if not skip_dct and cfg["dct_strength"] > 0:
@@ -517,6 +671,9 @@ def main():
     p_proc.add_argument("--skip-color", action="store_true")
     p_proc.add_argument("--skip-fft", action="store_true")
     p_proc.add_argument("--skip-shaped-noise", action="store_true")
+    p_proc.add_argument("--skip-gradient", action="store_true")
+    p_proc.add_argument("--skip-texture", action="store_true")
+    p_proc.add_argument("--skip-poisson", action="store_true")
 
     p_batch = sub.add_parser("batch", help="process all images in a directory")
     p_batch.add_argument("input_dir")
@@ -548,6 +705,9 @@ def main():
             skip_color=args.skip_color,
             skip_fft=args.skip_fft,
             skip_shaped_noise=args.skip_shaped_noise,
+            skip_gradient=args.skip_gradient,
+            skip_texture=args.skip_texture,
+            skip_poisson=args.skip_poisson,
         )
         print(f"saved: {out}")
     elif args.command == "batch":
