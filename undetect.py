@@ -384,6 +384,119 @@ def analyze(img_or_path):
     return findings
 
 
+def compute_psnr(original, processed):
+    """Peak signal-to-noise ratio between two images. Higher = less quality loss."""
+    def _to_array(img):
+        if isinstance(img, (str, Path)):
+            img = Image.open(img)
+        if isinstance(img, Image.Image):
+            return np.array(img.convert("RGB")).astype(np.float64)
+        return img.astype(np.float64)
+    a = _to_array(original)
+    b = _to_array(processed)
+    if a.shape != b.shape:
+        b_resized = Image.fromarray(b.astype(np.uint8)).resize(
+            (a.shape[1], a.shape[0]), Image.LANCZOS)
+        b = np.array(b_resized).astype(np.float64)
+    mse = np.mean((a - b) ** 2)
+    if mse == 0:
+        return float("inf")
+    return 10 * np.log10(255.0 ** 2 / mse)
+
+
+def freq_spectrum(arr):
+    """Radially-averaged power spectrum of an image's luminance.
+    Returns (frequencies, magnitudes) for plotting or comparison."""
+    if arr.ndim == 3:
+        gray = arr.astype(np.float32).mean(axis=2)
+    else:
+        gray = arr.astype(np.float32)
+    f = np.fft.fft2(gray)
+    fshift = np.fft.fftshift(f)
+    mag = np.abs(fshift) ** 2
+    h, w = mag.shape
+    cy, cx = h // 2, w // 2
+    yy = np.arange(h) - cy
+    xx = np.arange(w) - cx
+    yy, xx = np.meshgrid(yy, xx, indexing='ij')
+    dist = np.sqrt(yy**2 + xx**2).astype(int)
+    max_r = min(cy, cx)
+    radial = np.zeros(max_r + 1)
+    counts = np.zeros(max_r + 1)
+    for r in range(max_r + 1):
+        mask = dist == r
+        if mask.any():
+            radial[r] = mag[mask].mean()
+            counts[r] = mask.sum()
+    freqs = np.arange(max_r + 1) / max_r
+    return freqs, radial
+
+
+def diagnose(input_path, output_path=None, strength="medium"):
+    """Run the pipeline and print diagnostics: PSNR, brightness, sharpness,
+    frequency spectrum shift. This is the explainable-AI layer — shows what
+    changed and why instead of hiding behind a black box."""
+    img = load_image(input_path)
+    orig_arr = np.array(img)
+
+    if output_path is None:
+        p = Path(input_path)
+        output_path = p.parent / f"{p.stem}_diag{p.suffix or '.jpg'}"
+
+    result = process_image(img, strength=strength)
+    result.save(output_path, format="JPEG", quality=95)
+    out_arr = np.array(result)
+
+    psnr = compute_psnr(orig_arr, out_arr)
+
+    # brightness: mean luminance, should not shift much
+    mean_before = float(orig_arr.mean())
+    mean_after = float(out_arr.mean())
+    brightness_delta = mean_after - mean_before
+
+    # sharpness via Laplacian variance — higher = sharper. drop = blur
+    from scipy.ndimage import laplace
+    lap_before = float(laplace(orig_arr.astype(np.float32)).var())
+    lap_after = float(laplace(out_arr.astype(np.float32)).var())
+    sharpness_delta = ((lap_after - lap_before) / (lap_before + 1e-10)) * 100
+
+    # frequency spectrum: energy in mid-high band (where AI fingerprints live)
+    _, spec_before = freq_spectrum(orig_arr)
+    _, spec_after = freq_spectrum(out_arr)
+    n = len(spec_before)
+    lo, hi = int(n * 0.3), int(n * 0.8)
+    band_before = float(spec_before[lo:hi].sum())
+    band_after = float(spec_after[lo:hi].sum())
+    band_reduction = (1 - band_after / (band_before + 1e-10)) * 100
+
+    report = {
+        "input": str(input_path),
+        "output": str(output_path),
+        "strength": strength,
+        "psnr_db": round(psnr, 2),
+        "brightness_before": round(mean_before, 2),
+        "brightness_after": round(mean_after, 2),
+        "brightness_delta": round(brightness_delta, 2),
+        "sharpness_before": round(lap_before, 2),
+        "sharpness_after": round(lap_after, 2),
+        "sharpness_delta_pct": round(sharpness_delta, 1),
+        "mid_high_freq_energy_before": round(band_before, 2),
+        "mid_high_freq_energy_after": round(band_after, 2),
+        "band_reduction_pct": round(band_reduction, 1),
+        "size": list(result.size),
+        "quality_ok": psnr > 30 and abs(brightness_delta) < 5 and sharpness_delta > -15,
+        "stages": [
+            "metadata strip", "color jitter", "resize cycle",
+            "fft freq attack (FBA2D band attenuation)",
+            "shaped noise (1/f camera-like fill)",
+            "film grain (luma-weighted)",
+            "dct band perturb (vectorized block-level)",
+            "jpeg roundtrip (single pass, q" + str(STRENGTH_PROFILES[strength]["jpeg_quality"]) + ")",
+        ],
+    }
+    return report
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(
