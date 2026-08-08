@@ -23,8 +23,10 @@ This tool attacks all four. The pipeline:
 6. **Film grain** — Gaussian monochromatic noise weighted by inverse luminance AND inverse gradient. More grain in dark flat areas (where detectors look for AI smoothness), less in bright edge/detail areas
 7. **DCT band perturbation** — decomposes each 8x8 block into DCT coefficients and selectively attenuates + perturbs the mid-high frequency bands. Vectorized: processes all blocks at once via stride tricks instead of a python loop (memory dropped from 250MB to 35MB per stage on 1024x1024).
 8. **JPEG round-trip** — re-encodes through JPEG once (down from 2 passes), scrambling DCT coefficients. Single pass to preserve quality.
+9. **Camera pipeline simulation** (heavy) — Bayer mosaic/demosaic, chromatic aberration, vignette, Poisson-Gaussian sensor noise, hot pixels, horizontal banding, motion blur, multi-cycle JPEG recompression. Pure numpy, no OpenCV required. Mimics real sensor artifacts that AI images lack.
+10. **Fake EXIF injection** (heavy) — generates plausible camera metadata (Make/Model/Exposure/ISO/FocalLength) so the output looks like it came from a real camera.
 
-Three strength presets (light/medium/heavy) trade detection disruption for image quality.
+Three strength presets (light/medium/heavy) trade detection disruption for image quality. The camera pipeline and fake EXIF are only active in "heavy" mode.
 
 ## Diagnostics mode
 
