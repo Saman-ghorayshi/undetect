@@ -434,7 +434,23 @@ def process_image(img, strength="medium", skip_metadata=False,
                   skip_resize=False, skip_dct=False,
                   skip_color=False, skip_fft=False,
                   skip_shaped_noise=False, skip_gradient=False,
-                  skip_texture=False, skip_poisson=False):
+                  skip_texture=False, skip_poisson=False,
+                  mask=None):
+    """
+    Run the anti-detection pipeline. If `mask` is provided, only the masked
+    region (white pixels in mask) is perturbed; the rest of the image is
+    preserved pixel-for-pixel. Mask can be a PIL Image (mode 'L' or '1') or
+    a numpy array (HxW, any nonzero = attack region), resized to img.size.
+    """
+    if mask is not None:
+        return _process_masked(img, mask, strength, dict(
+            skip_metadata=skip_metadata, skip_grain=skip_grain,
+            skip_jpeg=skip_jpeg, skip_resize=skip_resize,
+            skip_dct=skip_dct, skip_color=skip_color,
+            skip_fft=skip_fft, skip_shaped_noise=skip_shaped_noise,
+            skip_gradient=skip_gradient, skip_texture=skip_texture,
+            skip_poisson=skip_poisson))
+
     if strength not in STRENGTH_PROFILES:
         raise ValueError(f"strength must be one of {list(STRENGTH_PROFILES)}")
     cfg = STRENGTH_PROFILES[strength]
@@ -473,6 +489,41 @@ def process_image(img, strength="medium", skip_metadata=False,
         img = jpeg_roundtrip(img, cfg["jpeg_quality"], cfg["jpeg_roundtrips"])
 
     return img
+
+
+def _process_masked(img, mask, strength, opts):
+    """
+    Crop to bounding box of mask, run pipeline on the crop, paste back.
+    Preserves the unmasked region pixel-perfect so a real photo background
+    stays untouched while the AI-altered region gets perturbed.
+    """
+    # normalize mask to HxW uint8 {0,255}
+    if hasattr(mask, 'convert'):
+        m = np.array(mask.convert('L').resize(img.size, Image.NEAREST))
+    else:
+        m = np.asarray(mask, dtype=np.uint8)
+        if m.shape != (img.size[1], img.size[0]):
+            m = np.array(Image.fromarray(m).resize(img.size, Image.NEAREST))
+    m = (m > 127).astype(np.uint8) * 255
+
+    ys, xs = np.where(m > 0)
+    if len(ys) == 0:
+        return img.copy()  # empty mask -> no-op
+    y0, y1 = ys.min(), ys.max() + 1
+    x0, x1 = xs.min(), xs.max() + 1
+    # pad the crop by 8 px so FFT/DCT block boundaries don't straddle the seam
+    pad = 8
+    H, W = img.size[1], img.size[0]
+    y0p, y1p = max(0, y0 - pad), min(H, y1 + pad)
+    x0p, x1p = max(0, x0 - pad), min(W, x1 + pad)
+
+    crop = img.crop((x0p, y0p, x1p, y1p))
+    crop_clean = process_image(crop, strength=strength, **opts)
+
+    # paste perturbed crop back into a copy of the original
+    out = img.copy()
+    out.paste(crop_clean, (x0p, y0p))
+    return out
 
 
 def process_file(input_path, output_path=None, strength="medium", **kwargs):

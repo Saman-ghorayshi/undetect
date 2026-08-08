@@ -1,0 +1,13 @@
+detector,file,ai_prob
+umm-maybe/AI-image-detector,test_images_real/composite/composite_00.jpg,0.23560887575149536
+umm-maybe/AI-image-detector,test_images_real/composite/composite_01.jpg,0.02846425212919712
+umm-maybe/AI-image-detector,test_images_real/composite/composite_02.jpg,0.044197410345077515
+umm-maybe/AI-image-detector,test_images_real/composite/composite_03.jpg,0.03272922709584236
+umm-maybe/AI-image-detector,test_images_real/composite/composite_04.jpg,0.03314021974802017
+umm-maybe/AI-image-detector,test_images_real/composite/composite_05.jpg,0.23751258850097656
+zotac-pc/verilens-deepfake-detector-v2,test_images_real/composite/composite_00.jpg,0.5616629719734192
+zotac-pc/verilens-deepfake-detector-v2,test_images_real/composite/composite_01.jpg,0.5563309192657471
+zotac-pc/verilens-deepfake-detector-v2,test_images_real/composite/composite_02.jpg,0.47849637269973755
+zotac-pc/verilens-deepfake-detector-v2,test_images_real/composite/composite_03.jpg,0.4933550953865051
+zotac-pc/verilens-deepfake-detector-v2,test_images_real/composite/composite_04.jpg,0.471517413854599
+zotac-pc/verilens-deepfake-detector-v2,test_images_real/composite/composite_05.jpg,0.5618030428886414

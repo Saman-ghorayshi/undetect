@@ -1,0 +1,13 @@
+detector,file,ai_prob
+umm-maybe/AI-image-detector,test_images_real/real/real_00.jpg,0.14074605703353882
+umm-maybe/AI-image-detector,test_images_real/real/real_01.jpg,0.008194612339138985
+umm-maybe/AI-image-detector,test_images_real/real/real_02.jpg,0.026389047503471375
+umm-maybe/AI-image-detector,test_images_real/real/real_03.jpg,0.05068420618772507
+umm-maybe/AI-image-detector,test_images_real/real/real_04.jpg,0.03723450005054474
+umm-maybe/AI-image-detector,test_images_real/real/real_05.jpg,0.057185232639312744
+zotac-pc/verilens-deepfake-detector-v2,test_images_real/real/real_00.jpg,0.5375008583068848
+zotac-pc/verilens-deepfake-detector-v2,test_images_real/real/real_01.jpg,0.5427204370498657
+zotac-pc/verilens-deepfake-detector-v2,test_images_real/real/real_02.jpg,0.4206392467021942
+zotac-pc/verilens-deepfake-detector-v2,test_images_real/real/real_03.jpg,0.5074779987335205
+zotac-pc/verilens-deepfake-detector-v2,test_images_real/real/real_04.jpg,0.46986469626426697
+zotac-pc/verilens-deepfake-detector-v2,test_images_real/real/real_05.jpg,0.4997369647026062

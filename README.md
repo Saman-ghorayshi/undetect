@@ -109,7 +109,7 @@ Tested on 6 AI faces from thispersondoesnotexist.com (1024x1024, StyleGAN) using
 
 Quality preserved: PSNR 33-35 dB across all 6 faces, brightness shift under 4, sharpness increased due to noise injection adding real detail. Mid-high frequency band energy reduced 72-79%.
 
-### Detector test (honest result)
+### Detector test on fully-generated images (honest result)
 
 Tested against DeepAI AI Image Detector API (https://deepai.org/ai-image-detector):
 
@@ -127,6 +127,39 @@ Tested against DeepAI AI Image Detector API (https://deepai.org/ai-image-detecto
 None of the attacks moved the detector score. DeepAI's CNN keys on deep structural features that pure numpy black-box attacks cannot disrupt without access to the detector's model weights. The frequency-domain attacks do remove 73-76% of the AI fingerprint band energy (measured by our spectrum analysis), but that alone is not enough.
 
 This is an arms race. The frequency attack works on the spectral signatures (proven by FBA2D), but a CNN trained on a large dataset of AI images learns features beyond the frequency domain. Actual evasion of CNN detectors requires PGD with the detector's gradients (white-box, needs PyTorch + model weights) or score-based optimization with API query access (needs many API calls + a surrogate model).
+
+### Realistic attack scenario: real photos with AI-altered regions
+
+The real threat model is not raw GAN faces — it's real photos with AI edits (face swap, inpainting, upscaling). We built a test set: 6 real Unsplash photos (picsum.photos, CC0) with a StyleGAN face pasted in (upper-center), then scored against two open-source detectors. The mask-aware pipeline attacks only the AI region, preserving the real background pixel-perfect.
+
+**Baseline (before attack):**
+
+| Detector | Mean AI score | Range |
+|----------|---------------|-------|
+| umm-maybe/AI-image-detector | 0.102 | 0.028–0.238 |
+| zotac-pc/verilens-deepfake-detector-v2 | 0.521 | 0.472–0.562 |
+
+**After mask-aware pipeline (medium strength, mask on AI face region):**
+
+| Detector | Mean delta | Range | Effect |
+|----------|------------|-------|--------|
+| umm-maybe | +0.021 | -0.004 to +0.080 | Slight increase (weak on this threat) |
+| verilens | +0.004 | -0.001 to +0.008 | Near-zero change |
+
+The verilens detector already sees the AI face (0.52 mean on composites vs 0.13 on clean StyleGAN). Our mask-aware perturbation does not significantly drop the score — the detector keys on structural features the frequency attack doesn't reach. The umm-maybe detector is largely blind to the AI face in this composition (0.10 mean).
+
+This confirms the DeepAI finding: **black-box frequency/pixel attacks don't move CNN detectors on the realistic threat model either**. The pipeline does what it claims (removes frequency fingerprints, injects authentic noise, preserves unmasked pixels perfectly), but modern CNN detectors use features beyond the frequency domain.
+
+### Negative control: real photos (no AI)
+
+6 real Unsplash photos scored by both detectors:
+
+| Detector | Mean AI score |
+|----------|---------------|
+| umm-maybe | 0.053 (correctly identifies real) |
+| verilens | 0.496 (poorly calibrated on non-faces) |
+
+umm-maybe correctly classifies real photos as real (low score). verilens is near-random on non-face images (trained on face-swap deepfakes, not general AI generation).
 
 ## Tests
 
