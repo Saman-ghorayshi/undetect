@@ -1,32 +1,45 @@
-# undetect — Option A plan (partial-edit evasion)
+# undetect — full plan: dual-pass composites (machine + human)
 
-Goal: AI-edited regions (face swaps) on real photos that pass BOTH
-machine detectors (TruthScan) and casual human inspection.
+## Target
+Composite = AI face swapped onto a real photo that:
+1. Scores REAL on TruthScan (<30%)
+2. Survives casual human inspection ("is this just a normal photo?")
+3. Survives our own forensic self-checks (ELA, noise map)
 
-## Phase 1 — Size threshold (where does the detector wake up?)
-Paste one AI face at 35%, 50%, 70% of frame width onto the same real photo.
-Score each. Output: operating envelope ("safe up to N% of frame").
-~30 min.
+Current state fails #2: unaligned rectangular-ish paste, wrong position,
+no lighting logic. Fixing that is the whole game now.
 
-## Phase 2 — Human-grade composites
-Upgrade make_composite.py:
-- elliptical feathered mask instead of hard rectangle
-- color transfer: match pasted face's mean/std to surrounding region
-- Laplacian-blend seam (Poisson-lite via pyramid blend)
-Success check: side-by-side looks plausible at a glance.
-~1 hr.
+## Phase A — Alignment engine (the monstrosity killer)
+`align_blend.py`:
+- Haar-cascade face + eye detection on BOTH real photo and AI face
+- Similarity transform (scale+rotate+translate) mapping AI eyes -> real eyes
+- Fallback: old center-upper paste if no face found
+Check: vision review says face sits ON the person, right size/angle.
 
-## Phase 3 — Noise matching
-Estimate noise sigma from real photo background, inject matching
-grain into pasted region only. Kills the biggest forensic tell
-(uniform AI smoothness inside a noisy photo).
-~45 min.
+## Phase B — Seamless integration
+- cv2.seamlessClone NORMAL_CLONE (Poisson): gradient-domain blending,
+  auto-adapts color/lighting at the seam — replaces naive alpha feather
+- Grain re-injection: Poisson smooths sensor noise; re-add background-
+  matched sigma (bg_sigma, kept) inside the mask after cloning
+Check: vision review finds no visible seam; noise map continuous.
 
-## Phase 4 — Rescore + document
-Score best composites through TruthScan browser flow.
-Update docs/truthscan_results.md with before/after table.
-Commit per phase.
+## Phase C — Source upgrade
+Research lever: modern diffusion edits score BELOW CHANCE on SOTA detectors;
+our StyleGAN-era fixtures are the easiest case FOR the detector.
+- Get 3-5 modern-diffusion faces (HF dataset download via proxy)
+- Rerun pipeline, compare against old fixtures
+Check: TruthScan stays low AND vision pass.
 
-## Non-goals
-- No new dependencies (PIL + numpy only).
-- No re-training / GAN inversion — out of budget on RTX 2050.
+## Phase D — Forensic self-checks (think like the examiner)
+- ELA (error level analysis): edited region shouldn't glow
+- Noise-inconsistency map: pasted-region sigma vs background sigma delta
+- Fix worst offender per iteration, max 3 iterations
+
+## Phase E — Final eval + honest writeup
+- 6+ composites: TruthScan score + vision verdict each
+- Update docs/truthscan_results.md, README, commit per phase
+- Report failures plainly; no fake wins
+
+## Non-goals (same as before)
+No GAN inversion, no surrogate training, no new heavy deps beyond cv2
+(Anaconda ships it); no re-training anything.

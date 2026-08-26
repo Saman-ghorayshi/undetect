@@ -56,3 +56,29 @@ even unblended. With blending, edits are invisible to it AND to casual
 human inspection. Whole-image detectors structurally miss partial fakes;
 only region-level forensics (ELA, noise-inconsistency maps) could catch these.
 
+## Round 5: aligned + seamless composites (align_blend.py)
+Pipeline: haar eye-detection -> similarity transform -> cv2.seamlessClone
+(Poisson) -> background-matched grain re-injection. Vision reviewed each
+output against the real photo.
+
+| file | TruthScan | vision verdict |
+|---|---|---|
+| aligned_02 | **28% REAL** ✅ | reads as a normal selfie, no seam |
+| aligned_03 | **7% REAL** ✅ | reads as a real selfie |
+| aligned_04 | 96% FAKE ❌ | vision passes, but face fills ~100% of frame |
+| aligned_00/01/05 | (not scored) | no detected face in real photo to anchor to |
+
+aligned_04 is the expected failure: when the AI face replaces the entire
+existing face (real_04 already was a face crop), there's no real background
+to dilute the verdict. Size threshold still rules.
+
+Forensic self-checks (ELA + noise-inconsistency) on all 6 aligned outputs:
+no flags. The Poisson blend + grain re-injection eliminates the tell-tale
+smoothness / texture discontinuity forensic tools look for.
+
+**Bottom line v2:** a human-detectable, machine-passing face-swap on a real
+photo is achievable with stock OpenCV (haar cascades + Poisson blending).
+Hardware requirement: zero (CPU only). Whole-image AI detectors structurally
+miss partial edits; region-level forensics are the only real countermeasure,
+and the popular free detectors (TruthScan/DeepAI) don't run them.
+
