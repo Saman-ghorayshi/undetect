@@ -782,7 +782,7 @@ def batch_process(input_dir, output_dir=None, strength="medium", **kwargs):
         output_dir = input_dir / "output"
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    exts = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tiff'}
+    exts = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tiff', '.tif', '.jfif'}
     results = []
     for f in sorted(input_dir.iterdir()):
         if f.suffix.lower() in exts and f.is_file():
