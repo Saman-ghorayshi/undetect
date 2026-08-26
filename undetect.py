@@ -143,7 +143,7 @@ def add_film_grain(arr, amount=8, luma_weight=True):
     more grain in shadows than highlights.
     """
     noise = np.random.normal(0, amount, arr.shape[:2])
-    if luma_weight:
+    if luma_weight and min(arr.shape[:2]) >= 2:
         # weights: 1.0 in deep shadows, gradually less up to 0.2 in highlights
         luma = np.array(arr).astype(np.float32).mean(axis=2)
         # also scale by inverse gradient: more noise in flat areas, less in edges
