@@ -128,6 +128,13 @@ def load_image(path):
         img = ImageOps.exif_transpose(img)
     except Exception:
         pass
+    # flatten transparency onto white (fully-transparent PNGs turn black otherwise)
+    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+        bg = Image.new("RGBA", img.size, (255, 255, 255, 255))
+        try:
+            img = Image.alpha_composite(bg, img.convert("RGBA"))
+        except Exception:
+            pass
     return img.convert("RGB")
 
 
