@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageEnhance
+from PIL import Image, ImageEnhance, ImageOps
 from scipy.fft import dctn, idctn
 from scipy.ndimage import convolve
 
@@ -123,6 +123,11 @@ def load_image(path):
         img = path
     else:
         raise TypeError(f"expected path or PIL Image, got {type(path)}")
+    # honor EXIF orientation so phone photos come out right-side up
+    try:
+        img = ImageOps.exif_transpose(img)
+    except Exception:
+        pass
     return img.convert("RGB")
 
 
