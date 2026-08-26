@@ -643,13 +643,17 @@ def process_image(img, strength="medium", skip_metadata=False,
                   skip_color=False, skip_fft=False,
                   skip_shaped_noise=False, skip_gradient=False,
                   skip_texture=False, skip_poisson=False,
-                  mask=None):
+                  mask=None, seed=None):
     """
     Run the anti-detection pipeline. If `mask` is provided, only the masked
     region (white pixels in mask) is perturbed; the rest of the image is
     preserved pixel-for-pixel. Mask can be a PIL Image (mode 'L' or '1') or
     a numpy array (HxW, any nonzero = attack region), resized to img.size.
+    Pass seed=<int> for reproducible output (same image + seed = same result).
     """
+    if seed is not None:
+        random.seed(seed)
+        np.random.seed(seed)
     if mask is not None:
         return _process_masked(img, mask, strength, dict(
             skip_metadata=skip_metadata, skip_grain=skip_grain,
@@ -754,9 +758,9 @@ def _process_masked(img, mask, strength, opts):
     return out
 
 
-def process_file(input_path, output_path=None, strength="medium", **kwargs):
+def process_file(input_path, output_path=None, strength="medium", seed=None, **kwargs):
     img = load_image(input_path)
-    result = process_image(img, strength=strength, **kwargs)
+    result = process_image(img, strength=strength, seed=seed, **kwargs)
     if output_path is None:
         p = Path(input_path)
         output_path = p.parent / f"{p.stem}_clean{p.suffix or '.jpg'}"
@@ -947,6 +951,7 @@ def main():
     p_proc.add_argument("input", help="input image path")
     p_proc.add_argument("-o", "--output")
     p_proc.add_argument("-s", "--strength", choices=list(STRENGTH_PROFILES), default="medium")
+    p_proc.add_argument("--seed", type=int, default=None, help="reproducible output: same image + seed = identical result")
     p_proc.add_argument("--skip-metadata", action="store_true")
     p_proc.add_argument("--skip-grain", action="store_true")
     p_proc.add_argument("--skip-jpeg", action="store_true")
@@ -981,6 +986,7 @@ def main():
     if args.command == "process":
         out = process_file(
             args.input, args.output, args.strength,
+            seed=args.seed,
             skip_metadata=args.skip_metadata,
             skip_grain=args.skip_grain,
             skip_jpeg=args.skip_jpeg,
