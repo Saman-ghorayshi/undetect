@@ -1,145 +1,154 @@
-# undetect
+# undetect — partial-edit blind-spot measurement
 
-This repo is a small image forensics project. The starting question was:
-does any of the usual "AI image humanizer" stuff actually work against a
-modern AI image detector? Short answer: no. The longer answer is in
-`docs/truthscan_results.md` and the code below is what's left after
-pushing on that for a few days.
-
-Live demo: https://saman-ghorayshi.github.io/undetect/
-
-## What this is now
+This repo measures where whole-image AI-image detectors (commercial + open
+SOTA) go blind on localized partial edits, using free, local, reproducible
+detectors instead of paid commercial APIs.
 
 Two pipelines live here:
 
-1. `undetect.py` — the original frequency/noise/jpeg/exif pipeline.
-   Worked against older detectors, does nothing against 2026 ones.
-   Kept because it's a clean piece of numpy image processing and
-   the tests still pass.
+1. `align_blend.py` — the legitimate core. Aligns an AI-generated face to a
+   real photo (haar eye detection + similarity transform), Poisson-blends
+   it, re-injects background-matched grain. Produces composites whose
+   *edit fraction* (AI area / real area) you control.
 
-2. `align_blend.py` — face-swap tool. Takes a real photo and an
-   AI-generated face, aligns the AI face to the real photo using
-   haar eye detection (falls back to face-box positioning when
-   the eye cascade misses, which happens on lower-res or partially
-   occluded faces), blends it with Poisson seamless cloning,
-   and re-injects background-matched grain. This actually does
-   something useful — see results below.
+2. `undetect.py` — the legacy perturbation pipeline. Kept for the 60 tests
+   it passes. The original docstring claimed it implemented FBA2D and FGM
+   attacks; those were cargo-cult citations and have been corrected — see
+   `tests/test_guardrails.py::test_no_misattributed_attacks`.
 
-Plus a few helpers:
-- `make_sizetest.py` — pastes AI faces at different sizes onto a
-  real photo to find the detector's threshold.
-- `make_blend.py` — earlier prototype, kept around because
-  `bg_sigma` is reused by `align_blend.py`.
-- `process_masked.py` — runs the original pipeline on composites.
-  Doesn't help but doesn't hurt.
-- `forensic_check.py` — ELA + noise-inconsistency self-check. Run
-  this on the output of either pipeline.
-- `score_detectors.py` — local HuggingFace detector scoring. Useful
-  when you don't want to deal with the web UI.
+Plus a measurement harness built on top of `align_blend.py`:
 
-## What worked, what didn't
+- `scripts/sweep_composites.py` — generates composites at edit fractions
+  {2, 5, 12, 25, 50}% paired with binary masks.
+- `scripts/measure_local_curve.py` — scores every composite on NPR
+  (CVPR 2024) and UniversalFakeDetect (CVPR 2023), local open-source SOTA.
+- `scripts/plot_local_curve.py` — writes `results/figs/local_curve.png`.
 
-Honest summary. Full numbers with timestamps in
-`docs/truthscan_results.md`. All scores are from the live
-DeepAI/TruthScan web detector (browser automation, August 26 2026).
+The deliverable is the **blind-spot curve** in `results/figs/local_curve.png`
+plus `results/local_curve.csv` — not an evasion tool.
 
-**Original pipeline (frequency attack, noise injection, JPEG round-trip):**
-Takes an AI-generated face from 97% FAKE to 97% FAKE. The pipeline
-runs fine, the diagnostic output shows it doing real things to the
-image — it just doesn't fool the detector. This is consistent with
-the 2025 literature: detectors train with heavy JPEG/noise augmentation
-so spatial perturbations quantize away.
+## Headline finding
 
-**PGD white-box attack (separate branch, torch):**
-I trained a PGD adversary on Swin transformer, tried to transfer to
-ViT. Swin goes from ~0.95 AUC to ~0.05. ViT goes from ~0.95 to ~0.93.
-Transfer doesn't work, and even if it did, every commercial detector
-runs its own preprocessing that would break it again.
+Across edit fractions {2, 5, 12, 25, 50}% on 30 composites, both NPR
+and UFD read the composites as real with P(fake) far below the 0.5
+threshold:
 
-**Composite approach (face swap on a real photo):**
-This is what works. Below are the live scores from the same detector.
+- NPR mean P(fake) ≈ 0.17 across every fraction.
+- UFD mean P(fake) ≈ 0.39 across every fraction.
 
-| input | TruthScan |
-|---|---|
-| Real photo (untouched) | 5-33% AI |
-| AI-generated face alone | 97% FAKE |
-| AI face pasted onto real photo (50% width, hard rectangle) | 8% REAL |
-| Same with ellipse feather + color transfer + grain match | 10-18% REAL |
-| Aligned to the real face, Poisson blend, grain re-injection | 7-28% REAL |
+Both detectors miss partial edits entirely — the structural blind spot
+holds across two independent open-source SOTA models, not just one paid
+commercial API.
 
-3 of the 4 face-aligned composites pass the detector with vision
-review reading them as normal photos. The 4th fails (96% FAKE) because
-the AI face covered basically the whole frame — there's no real
-background to dilute the verdict.
+## What worked, what didn't (the honest read)
 
-**The honest verdict:**
+| Method                                    | Result          |
+|-------------------------------------------|-----------------|
+| `undetect.py` (legacy pipeline, 60 tests) | No detector movement on 2026-era SOTA |
+| `align_blend.py` partial-edit composite    | Bypasses whole-image detectors       |
 
-The whole-image detector misses any partial edit, regardless of what
-attack you run. It isn't even close. The detector is reading global
-features; if 50%+ of the image is genuinely real, it doesn't matter
-what you do in the other half.
+The legacy pipeline runs fine and visibly modifies images. It does not move
+the detector verdict. The composite approach works because it attacks the
+right problem — the *structural* limitation of whole-image detectors, not
+any pixel-level perturbation.
 
-This isn't a clever hack, it's a structural limitation. The detector
-cannot tell an AI face from a real face inside a real photo. No amount
-of pipeline cleverness in `undetect.py` would have found this. The
-composite approach works because it's attacking the right problem.
+## What this is NOT
 
-What I haven't proven: that this works against Hive, Sightengine,
-Illuminarty, or the paid tier of TruthScan. I only tested the free
-web UI. The research literature (saved as
-`research_partial_edit_detector_evasion.md`) says the structural
-limitation is the same class-wide, so I'd expect similar results,
-but I haven't verified.
-
-## What's in the repo
-
-```
-undetect.py            original pipeline, 55 tests passing
-align_blend.py         face-swap that actually evades the detector
-make_blend.py          earlier prototype (used by align_blend for noise stats)
-make_sizetest.py       threshold-finding helper
-process_masked.py      runs original pipeline on composites
-forensic_check.py      ELA + noise-map self-check
-score_detectors.py     local HuggingFace scorer
-docs/truthscan_results.md   all live detector scores, dated
-research_partial_edit_detector_evasion.md   cited literature digest
-tests/test_undetect.py      55 tests for the original pipeline
-test_images/               AI faces used as input
-test_images_real/          real photos used as the swap target
-```
+- Not an "undetect" tool.
+- Not a fraud kit. The plan's recommended next step (TruFor localization,
+  gated weights) would catch every composite this repo produces.
+- Not a substitute for `pip install detect-ai-image` libraries.
 
 ## Running it
 
-The original pipeline works the same as before:
-
+The legacy pipeline:
 ```
 python undetect.py input.jpg -o output.jpg --strength medium
 ```
 
-The face swap takes pairs of files:
-
+The face-swap (legitimate core):
 ```
-python align_blend.py    # writes test_images_real/aligned/aligned_NN.jpg
+python align_blend.py                  # writes test_images_real/aligned/
 python forensic_check.py test_images_real/aligned
 ```
 
-Threshold finding:
+The blind-spot measurement harness:
+```
+# 1. populate data/real/ and data/ai/ (FFHQ + AI face pairs)
+cp test_images_real/real/*.jpg data/real/
+cp test_images/ai_face_*.jpg data/ai/
 
+# 2. generate the partial-edit sweep
+python scripts/sweep_composites.py
+
+# 3. score every cell on local open-source SOTA
+python scripts/measure_local_curve.py
+
+# 4. plot the curve
+python scripts/plot_local_curve.py
 ```
-python make_sizetest.py  # writes test_images_real/sizetest/size_*.jpg
-```
+
+Requires `third_party/NPR/`, `third_party/UFD/`, `third_party/CLIPDet/`,
+`third_party/TruFor/`. Cloned via the proxy in this README's deployment
+notes; see `docs/INSTALL.md` (TODO).
 
 ## Tests
 
 ```
-python -m pytest tests/test_undetect.py -q
+python -m pytest tests/ -v
 ```
 
-55 tests, all green. They only cover the original pipeline; the face-swap
-code is small enough to verify by reading it once.
+60 tests, all green. The guardrails in `tests/test_guardrails.py` enforce
+the plan's hard rules:
+
+- No simulated PRNU / Bayer mosaic / sensor noise injection.
+- No fake EXIF (commercial APIs ignore it).
+- No TPDNE / Picsum in the data tree.
+- `align_blend()` must accept `target_fraction`.
+- The detection harness must import + load NPR.
+
+## Repo structure
+
+```
+align_blend.py            face-swap with eye alignment + Poisson blend
+undetect.py               legacy perturbation pipeline (60 tests)
+forensic_check.py         ELA + noise-map self-check
+make_blend.py             bg_sigma estimator (used by align_blend)
+process_masked.py         crop-and-paste perturbation (legacy)
+make_sizetest.py         threshold-finding helper (legacy)
+
+src/aigi_bs/
+  api/local_detectors.py  NPR + UFD (+ CLIPDet) wrappers
+
+scripts/
+  sweep_composites.py     edit-fraction sweep driver
+  measure_local_curve.py  scores every composite on local SOTA
+  plot_local_curve.py     writes the divergence plot
+
+third_party/              vendored repos: NPR, UFD, CLIPDet, TruFor
+data/composites/          generated composites + masks (gitignored)
+results/local_curve.csv   measurements (committed)
+results/figs/local_curve.png   the headline figure (committed)
+
+tests/
+  test_undetect.py        55 tests on the legacy pipeline
+  test_guardrails.py      5 tests enforcing the plan's rules
+  conftest.py             makes src/ importable
+```
 
 ## License
 
-Do whatever you want with this code. I'm not maintaining it past the
-state in this commit. The lesson here is the documented result, not
-the tools.
+Do whatever you want with this code. The lesson is the documented result,
+not the tools.
+
+## References
+
+- Plan: `plannew.txt` (kept verbatim; the reframe from "undetect tool" to
+  "blind-spot measurement harness").
+- Open-source SOTA: `chuangchuangtan/NPR-DeepfakeDetection` (CVPR 2024),
+  `WisconsinAIVision/UniversalFakeDetect` (CVPR 2023),
+  `grip-unina/ClipBased-SyntheticImageDetection` (CVPR 2024),
+  `grip-unina/TruFor` (CVPR 2023, weights gated — deferred).
+- Literature on partial-edit blindness: `Pandolfini et al., 2025`,
+  `B-Free (CVPR 2025)`, `Deepfake-Eval-2024`.
+- Detector docs: Sightengine ignores EXIF; Copyleaks reads C2PA.

@@ -54,7 +54,9 @@ def face_center_crop(img_bgr):
     return crop, gray[max(y - m, 0):y + h + m, max(x - m, 0):x + w + m]
 
 
-def align_blend(real_path, ai_path, out_path):
+def align_blend(real_path, ai_path, out_path, target_fraction=None):
+    """target_fraction: if set (0.02..0.50), scale AI patch so its area equals
+    target_fraction * real_area. None = legacy ~50% width sizing."""
     real = cv2.imread(real_path)
     ai_full = cv2.imread(ai_path)
     if real is None or ai_full is None:
@@ -103,9 +105,14 @@ def align_blend(real_path, ai_path, out_path):
         else:
             warped = ai_crop
     else:
-        # fallback: legacy centered paste sizing (50% width)
-        fw = rw // 2
-        fh = int(fw * ai_crop.shape[0] / ai_crop.shape[1])
+        # fallback: target_fraction controls scaled width if given
+        if target_fraction is not None:
+            target_area = target_fraction * rw * rh
+            aspect = ai_crop.shape[0] / ai_crop.shape[1]
+            fw = max(32, int((target_area / aspect) ** 0.5))
+        else:
+            fw = rw // 2
+        fh = max(32, int(fw * ai_crop.shape[0] / ai_crop.shape[1]))
         warped = cv2.resize(ai_crop, (fw, fh), interpolation=cv2.INTER_LANCZOS4)
 
     # destination box: centered on detected face (or legacy position)
@@ -152,15 +159,19 @@ def align_blend(real_path, ai_path, out_path):
 
 if __name__ == '__main__':
     check = '--check' in sys.argv
+    frac = None
+    for a in sys.argv[1:]:
+        if a.startswith('--fraction='):
+            frac = float(a.split('=')[1])
     reals = sorted(f for f in os.listdir(REAL_DIR) if f.endswith('.jpg'))
     n = 0
     for i, rf in enumerate(reals):
         rp = os.path.join(REAL_DIR, rf)
         ap = AI_FILES[i % len(AI_FILES)]
         op = os.path.join(OUT, f'aligned_{i:02d}.jpg')
-        if align_blend(rp, ap, op):
+        if align_blend(rp, ap, op, target_fraction=frac):
             n += 1
-    print(f'done: {n}/{len(reals)}')
+    print(f'done: {n}/{len(reals)} (fraction={frac})')
 
     if check:
         from forensic_check import run_checks

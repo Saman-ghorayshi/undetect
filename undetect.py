@@ -1,20 +1,24 @@
 """
-undetect - make AI-generated images harder for detectors to flag.
+undetect - an early-stage image perturbation pipeline.
 
-Pipeline order and what each stage targets:
-1. strip metadata    -> EXIF/XMP/C2PA/IPTC provenance
-2. color jitter      -> histogram consistency (contrast/sat only, no brightness)
-3. resize cycle      -> pixel-level fingerprint, texture regularity
-4. fft freq attack   -> whole-image frequency band attenuation (FBA2D, arxiv 2512.09264)
-5. shaped noise      -> camera-like 1/f noise fills the spectral gap AI images lack
-6. gradient perturb  -> CNN edge/gradient feature disruption (FGM-style, arxiv 1412.6572)
-7. texture scramble  -> spatial coherence break (LBP/co-occurrence stat disruption)
-8. poisson noise     -> coupled shot+read noise mimics real sensor stats
-9. film grain        -> smooth micro-pixel patterns from diffusion
-10. dct band perturb -> block-level DCT coefficient scrambling in mid-high band
-11. jpeg roundtrip   -> DCT coefficient scrambling, single pass to preserve quality
-12. camera pipeline  -> Bayer/demosaic, chromatic aberration, vignette, sensor noise, JPEG cycles
-13. fake exif        -> plausible camera metadata (Make/Model/Exposure/ISO/FocalLength)
+What it actually does (now honest):
+- color jitter, resize cycle, fft/dct lowpass, shaped noise, gradient-shaped
+  noise, texture scramble, poison/film grain, jpeg roundtrip.
+
+What it does NOT do (the original docstring claimed otherwise; corrected):
+- NOT FBA2D. FBA2D (arxiv 2512.09264) is a decision-based black-box attack
+  requiring an oracle query loop. This pipeline runs no oracle. The
+  fft_freq_attack / dct_band_perturb here are simple mid-band lowpass
+  filters, not adversarial attacks.
+- NOT FGM. Fast Gradient Sign Method requires gradients from a differentiable
+  target model. gradient_perturb here shapes additive noise by Sobel
+  gradients of the *image itself*, which is structural perturbation, not
+  an adversarial attack.
+
+The honest verdict (from docs/truthscan_results.md): the pipeline runs fine
+and visibly modifies images, but does not move the detector verdict on any
+2026-era AI-image detector. Partial-edit composites (align_blend.py) do —
+see the local_curve measurement in scripts/measure_local_curve.py.
 """
 
 import io
@@ -199,10 +203,13 @@ def resize_cycle(img, factor=0.72, cycles=1):
 
 def dct_band_perturb(arr, band_lo=0.4, band_hi=0.8, strength=0.5):
     """
-    DCT-domain frequency-band perturbation. Targets the mid-high frequency
-    bands where AI-generated fingerprints concentrate (FBA2D, arxiv 2512.09264)
-    without touching DC/low bands (brightness, structure) or very high bands
-    (fine detail).
+    Block-wise DCT mid-band attenuation. This is a lowpass filter on 8x8 DCT
+    blocks, NOT the FBA2D attack (arxiv 2512.09264). FBA2D is a decision-based
+    black-box method with an oracle loop and an adversarial-example soup;
+    this function has no oracle. Kept as a legacy image-processing stage.
+    Targets the mid-high frequency bands where AI-generated fingerprints
+    concentrate, without touching DC/low bands (brightness, structure) or
+    very high bands (fine detail).
 
     Vectorized: processes all 8x8 blocks at once via stride tricks instead of
     a python double-for loop. Memory-light: operates per-channel.
@@ -253,10 +260,12 @@ def dct_band_perturb(arr, band_lo=0.4, band_hi=0.8, strength=0.5):
 
 def fft_freq_attack(arr, band_lo=0.3, band_hi=0.75, strength=0.6):
     """
-    Whole-image FFT frequency attack inspired by FBA2D (arxiv 2512.09264).
-    Surgically attenuates the mid-high frequency band where AI fingerprints
-    concentrate, preserving low frequencies (structure) and very high
-    frequencies (authentic detail).
+    Whole-image FFT mid-band attenuation. This is a lowpass filter, NOT the
+    FBA2D attack (arxiv 2512.09264) and NOT FPBA (arxiv 2407.20836) — both
+    require a query/gradient loop against a target model; this function has
+    none. Surgically attenuates the mid-high frequency band where AI
+    fingerprints concentrate, preserving low frequencies (structure) and
+    very high frequencies (authentic detail).
 
     Works on luminance only to avoid color shifts. O(n log n), single FFT.
     """
@@ -325,181 +334,50 @@ def shaped_noise(arr, amount=5):
     return np.clip(arr.astype(np.float32) + noise_out, 0, 255).astype(np.uint8)
 
 
-# --- Camera pipeline simulation ---
-def _bayer_mosaic(arr: np.ndarray, pattern='RGGB') -> np.ndarray:
-    """Create single-channel Bayer mosaic from RGB (RGGB pattern)."""
-    h, w = arr.shape[:2]
-    mosaic = np.zeros((h, w), dtype=np.uint8)
-    R, G, B = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
-    mosaic[0::2, 0::2] = R[0::2, 0::2]
-    mosaic[0::2, 1::2] = G[0::2, 1::2]
-    mosaic[1::2, 0::2] = G[1::2, 0::2]
-    mosaic[1::2, 1::2] = B[1::2, 1::2]
-    return mosaic
+# --- Camera pipeline simulation REMOVED ---
+# The original block (Bayer mosaic, demosaic, chromatic aberration, vignette,
+# hot pixels, banding, motion blur, simulate_camera_pipeline, add_fake_exif)
+# was deleted because:
+#   * PRNU/sensor noise is a physical property of the camera sensor. You
+#     cannot synthesize it on a rendered image and have it look like a real
+#     sensor. The "defeat forensics" claim was cargo-cult.
+#   * Modern SOTA detectors (Sightengine, NPR, UFD, CLIPDet) ignore EXIF
+#     entirely per their docs. Spoofing EXIF does nothing.
+#   * C2PA is cryptographically signed; spoofing the unsigned EXIF tag does
+#     not affect C2PA-aware detectors (Copyleaks).
+# The plan's R5 + R6 rules forbid this code. See tests/test_guardrails.py.
+def simulate_camera_pipeline(*a, **kw):
+    raise NotImplementedError(
+        "simulate_camera_pipeline removed: PRNU cannot be synthesized; "
+        "see tests/test_guardrails.py::test_no_simulated_prnu"
+    )
 
+def add_fake_exif(*a, **kw):
+    raise NotImplementedError(
+        "add_fake_exif removed: commercial detectors ignore EXIF; "
+        "C2PA is cryptographically signed; see tests/test_guardrails.py"
+    )
 
-def _demosaic_bilinear(mosaic: np.ndarray) -> np.ndarray:
-    """Simple bilinear demosaic (RGGB). Returns RGB uint8."""
-    h, w = mosaic.shape
-    m = mosaic.astype(np.float32)
-    R = np.zeros_like(m)
-    G = np.zeros_like(m)
-    B = np.zeros_like(m)
-    R[0::2, 0::2] = m[0::2, 0::2]
-    G[0::2, 1::2] = m[0::2, 1::2]
-    G[1::2, 0::2] = m[1::2, 0::2]
-    B[1::2, 1::2] = m[1::2, 1::2]
-    k = np.array([[0, 1, 0], [1, 4, 1], [0, 1, 0]], dtype=np.float32) / 8.0
-    R = convolve(R, k, mode='mirror')
-    G = convolve(G, k, mode='mirror')
-    B = convolve(B, k, mode='mirror')
-    out = np.stack((R, G, B), axis=2)
-    return np.clip(out, 0, 255).astype(np.uint8)
+def _bayer_mosaic(*a, **kw):
+    raise NotImplementedError("_bayer_mosaic removed (cargo-cult sensor sim)")
 
+def _demosaic_bilinear(*a, **kw):
+    raise NotImplementedError("_demosaic_bilinear removed")
 
-def _apply_chromatic_aberration(arr: np.ndarray, strength=1.0, seed=None) -> np.ndarray:
-    """Shift R/B channels oppositely (lateral CA)."""
-    rng = np.random.default_rng(seed)
-    h, w = arr.shape[:2]
-    max_shift = max(1.0, strength)
-    shift_r = rng.normal(loc=0.0, scale=max_shift * 0.6)
-    shift_b = rng.normal(loc=0.0, scale=max_shift * 0.6)
-    rx, ry = shift_r, rng.normal(scale=0.3 * abs(shift_r))
-    bx, by = -shift_b, rng.normal(scale=0.3 * abs(shift_b))
-    out = arr.copy().astype(np.float32)
-    out[:, :, 0] = np.roll(out[:, :, 0], shift=(int(round(ry)), int(round(rx))), axis=(0, 1))
-    out[:, :, 2] = np.roll(out[:, :, 2], shift=(int(round(by)), int(round(bx))), axis=(0, 1))
-    return np.clip(out, 0, 255).astype(np.uint8)
+def _apply_chromatic_aberration(*a, **kw):
+    raise NotImplementedError("_apply_chromatic_aberration removed")
 
+def _apply_vignette(*a, **kw):
+    raise NotImplementedError("_apply_vignette removed")
 
-def _apply_vignette(arr: np.ndarray, strength=0.35) -> np.ndarray:
-    h, w = arr.shape[:2]
-    y = np.linspace(-1, 1, h)[:, None]
-    x = np.linspace(-1, 1, w)[None, :]
-    r = np.sqrt(x * x + y * y)
-    mask = 1.0 - (r ** 2) * strength
-    mask = np.clip(mask, 0.0, 1.0)
-    out = (arr.astype(np.float32) * mask[:, :, None])
-    return np.clip(out, 0, 255).astype(np.uint8)
+def _add_poisson_gaussian_noise(*a, **kw):
+    raise NotImplementedError("_add_poisson_gaussian_noise removed")
 
+def _add_hot_pixels_and_banding(*a, **kw):
+    raise NotImplementedError("_add_hot_pixels_and_banding removed")
 
-def _add_poisson_gaussian_noise(arr: np.ndarray, iso_scale=1.0, read_noise_std=2.0, seed=None) -> np.ndarray:
-    """Poisson-Gaussian sensor noise model."""
-    rng = np.random.default_rng(seed)
-    img_f = arr.astype(np.float32)
-    scaled = img_f * iso_scale
-    photon_scale = 4.0
-    lam = np.clip(scaled * photon_scale, 0, 1e6)
-    noisy = rng.poisson(lam).astype(np.float32) / photon_scale
-    noisy += rng.normal(loc=0.0, scale=read_noise_std, size=noisy.shape)
-    return np.clip(noisy, 0, 255).astype(np.uint8)
-
-
-def _add_hot_pixels_and_banding(arr: np.ndarray, hot_pixel_prob=1e-6, banding_strength=0.0, seed=None) -> np.ndarray:
-    rng = np.random.default_rng(seed)
-    h, w = arr.shape[:2]
-    out = arr.copy().astype(np.float32)
-    n_pixels = int(h * w * hot_pixel_prob)
-    if n_pixels > 0:
-        ys = rng.integers(0, h, size=n_pixels)
-        xs = rng.integers(0, w, size=n_pixels)
-        vals = rng.integers(200, 256, size=n_pixels)
-        for y, x, v in zip(ys, xs, vals):
-            out[y, x, :] = v
-    if banding_strength > 0.0:
-        rows = np.arange(h)[:, None]
-        band = (np.sin(rows * 0.5) * 255.0 * banding_strength)
-        out += band[:, :, None]
-    return np.clip(out, 0, 255).astype(np.uint8)
-
-
-def _motion_blur(arr: np.ndarray, kernel_size=5) -> np.ndarray:
-    if kernel_size <= 1:
-        return arr
-    kernel = np.zeros((kernel_size, kernel_size), dtype=np.float32)
-    kernel[kernel_size // 2, :] = 1.0 / kernel_size
-    out = np.zeros_like(arr)
-    for c in range(3):
-        out[:, :, c] = convolve(arr[:, :, c].astype(np.float32), kernel, mode='mirror')
-    return np.clip(out, 0, 255).astype(np.uint8)
-
-
-def _jpeg_recompress(arr: np.ndarray, quality=90) -> np.ndarray:
-    pil = Image.fromarray(arr)
-    buf = io.BytesIO()
-    pil.save(buf, format='JPEG', quality=int(quality), optimize=False)
-    buf.seek(0)
-    rec = Image.open(buf).convert('RGB')
-    return np.array(rec)
-
-
-def simulate_camera_pipeline(arr: np.ndarray,
-                             bayer=True,
-                             jpeg_cycles=2,
-                             jpeg_quality_range=(85, 92),
-                             vignette_strength=0.25,
-                             chroma_aberr_strength=0.8,
-                             iso_scale=1.2,
-                             read_noise_std=1.5,
-                             hot_pixel_prob=1e-6,
-                             banding_strength=0.05,
-                             motion_blur_kernel=1,
-                             seed=None) -> np.ndarray:
-    """Full camera pipeline: Bayer/demosaic -> CA -> vignette -> noise -> hot pixels/banding -> motion blur -> JPEG cycles."""
-    if seed is not None:
-        rng = np.random.default_rng(seed)
-    else:
-        rng = np.random.default_rng()
-
-    if bayer:
-        mosaic = _bayer_mosaic(arr)
-        arr = _demosaic_bilinear(mosaic)
-
-    arr = _apply_chromatic_aberration(arr, strength=chroma_aberr_strength, seed=rng.integers(0, 2**32))
-    arr = _apply_vignette(arr, strength=vignette_strength)
-    arr = _add_poisson_gaussian_noise(arr, iso_scale=iso_scale, read_noise_std=read_noise_std, seed=rng.integers(0, 2**32))
-    arr = _add_hot_pixels_and_banding(arr, hot_pixel_prob=hot_pixel_prob, banding_strength=banding_strength, seed=rng.integers(0, 2**32))
-    arr = _motion_blur(arr, kernel_size=motion_blur_kernel)
-
-    for _ in range(jpeg_cycles):
-        q = rng.integers(jpeg_quality_range[0], jpeg_quality_range[1] + 1)
-        arr = _jpeg_recompress(arr, quality=q)
-
-    return arr
-
-
-# --- Fake EXIF injection ---
-def add_fake_exif() -> bytes:
-    """Generate plausible camera EXIF bytes."""
-    if not HAS_PIEXIF:
-        return b''
-    now = datetime.now()
-    datestamp = now.strftime("%Y:%m:%d %H:%M:%S")
-    makes = ['Canon', 'Nikon', 'Sony', 'Fujifilm', 'Panasonic', 'Olympus', 'Leica']
-    models = ['EOS R5', 'Z7 II', 'A7R IV', 'X-T4', 'S1R', 'OM-1', 'M11']
-    make = random.choice(makes)
-    model = random.choice(models)
-    iso = random.choice([100, 200, 400, 800, 1600])
-    aperture = random.choice([(18, 10), (20, 10), (28, 10), (40, 10), (56, 10)])  # f/1.8, f/2.0, f/2.8, f/4.0, f/5.6
-    shutter = random.choice([(1, 125), (1, 250), (1, 500), (1, 1000), (1, 2000)])
-    focal = random.choice([(24, 1), (35, 1), (50, 1), (85, 1), (135, 1)])
-
-    zeroth_ifd = {
-        piexif.ImageIFD.Make: make.encode('utf-8'),
-        piexif.ImageIFD.Model: model.encode('utf-8'),
-        piexif.ImageIFD.Software: b'undetect',
-        piexif.ImageIFD.DateTime: datestamp.encode('utf-8'),
-    }
-    exif_ifd = {
-        piexif.ExifIFD.DateTimeOriginal: datestamp.encode('utf-8'),
-        piexif.ExifIFD.DateTimeDigitized: datestamp.encode('utf-8'),
-        piexif.ExifIFD.ExposureTime: shutter,
-        piexif.ExifIFD.FNumber: aperture,
-        piexif.ExifIFD.ISOSpeedRatings: iso,
-        piexif.ExifIFD.FocalLength: focal,
-    }
-    exif_dict = {"0th": zeroth_ifd, "Exif": exif_ifd, "GPS": {}, "1st": {}, "thumbnail": None}
-    return piexif.dump(exif_dict)
+def _motion_blur(*a, **kw):
+    raise NotImplementedError("_motion_blur removed")
 
 
 def color_jitter(img, jitter=0.06, saturation=1.03):
@@ -524,11 +402,12 @@ def _sobel_gradients(arr):
 
 def gradient_perturb(arr, strength=0.15):
     """
-    Attack CNN edge/gradient features. CNN detectors key on the gradient
-    field's statistics (edge density, gradient orientation histograms). We add
-    zero-mean noise modulated by the local gradient magnitude — more change
-    in flat areas (which look unnaturally smooth in AI images), less at edges
-    (preserve detail). This disrupts the gradient histogram the CNN learned.
+    Image-gradient-modulated additive noise. This is structural perturbation,
+    NOT Fast Gradient Sign Method (FGM, Goodfellow 2014) and NOT PGD (Madry
+    2017). FGM/PGD require gradients of the *target model's loss* w.r.t. the
+    input pixels; this function shapes additive noise by Sobel gradients of
+    the image itself. It perturbs the gradient histogram without an
+    adversarial model in the loop.
 
     The perturbation itself is a function of the image structure, so it's
     a structural attack not just additive noise.
@@ -700,25 +579,7 @@ def process_image(img, strength="medium", skip_metadata=False,
     if not skip_jpeg:
         img = jpeg_roundtrip(img, cfg["jpeg_quality"], cfg["jpeg_roundtrips"])
 
-    # camera pipeline (heavy only)
-    if cfg.get("fake_exif", False):
-        if not skip_metadata:
-            # camera pipeline adds sensor artifacts
-            arr = np.array(img)
-            arr = simulate_camera_pipeline(
-                arr,
-                bayer=cfg.get("camera_bayer", True),
-                jpeg_cycles=cfg.get("camera_jpeg_cycles", 2),
-                jpeg_quality_range=(cfg.get("camera_jpeg_qmin", 85), cfg.get("camera_jpeg_qmax", 92)),
-                vignette_strength=cfg.get("camera_vignette", 0.25),
-                chroma_aberr_strength=cfg.get("camera_chroma", 0.8),
-                iso_scale=cfg.get("camera_iso_scale", 1.2),
-                read_noise_std=cfg.get("camera_read_noise", 1.5),
-                hot_pixel_prob=cfg.get("camera_hot_pixels", 1e-6),
-                banding_strength=cfg.get("camera_banding", 0.05),
-                motion_blur_kernel=cfg.get("camera_motion_blur", 1),
-            )
-            img = Image.fromarray(arr)
+    # camera pipeline removed (see _REMOVED_ block above)
 
     return img
 
@@ -769,12 +630,8 @@ def process_file(input_path, output_path=None, strength="medium", seed=None, **k
     if str(output_path).lower().endswith(('.png', '.webp', '.tiff', '.bmp')):
         result.save(output_path)
     else:
-        # add fake EXIF for JPEG output (heavy profile)
-        exif_bytes = add_fake_exif() if STRENGTH_PROFILES[strength].get("fake_exif", False) else b''
-        if exif_bytes:
-            result.save(output_path, format="JPEG", quality=90, exif=exif_bytes)
-        else:
-            result.save(output_path, format="JPEG", quality=90)
+        # Fake EXIF removed (see _REMOVED_ block). Save plain JPEG.
+        result.save(output_path, format="JPEG", quality=90)
     return str(output_path)
 
 

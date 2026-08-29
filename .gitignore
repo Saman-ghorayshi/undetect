@@ -13,3 +13,16 @@ output/
 testam/
 plan.md
 deepai_page.html
+
+# Project additions (aigi-bs harness)
+data/composites/
+data/real/
+data/ai/
+results/raw/
+results/figs/local_curve.png   # HEADLINE figure — commit
+results/figs/*.png             # ignore other figs
+third_party/
+surrogate_resnet18.pt
+*.pt
+*.pth
+.ipynb_checkpoints/
