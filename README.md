@@ -1,8 +1,23 @@
-# undetect — partial-edit blind-spot measurement
+# undetect — Partial-Edit AI Detector Blind-Spot Benchmark
 
-This repo measures where whole-image AI-image detectors (commercial + open
-SOTA) go blind on localized partial edits, using free, local, reproducible
-detectors instead of paid commercial APIs.
+<p align="left">
+  <a href="https://saman-ghorayshi.github.io/undetect/"><img alt="Research Page" src="https://img.shields.io/badge/research%20page-live-3fb97a"></a>
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.11%2B-3776ab">
+  <img alt="Detectors" src="https://img.shields.io/badge/SOTA-NPR%20(CVPR%20'24)%20%C2%B7%20UFD%20(CVPR%20'23)-2b6cb0">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-60%20pytest-2ea44f">
+</p>
+
+[Research Page](https://saman-ghorayshi.github.io/undetect/) · [Measured Results (`local_curve.csv`)](results/local_curve.csv)
+
+This repository measures where whole-image AI-image detectors go blind on localized partial edits, using free, local, reproducible open-source SOTA detectors instead of paid commercial APIs.
+
+```mermaid
+flowchart LR
+    PAIR["Real + AI Face Pairs"] --> ALIGN["align_blend.py<br/>Eye Align + Poisson Blend + Grain"]
+    ALIGN --> SWEEP["sweep_composites.py<br/>Edit Fractions: 2% · 5% · 12% · 25% · 50%"]
+    SWEEP --> SCORE["measure_local_curve.py<br/>NPR (CVPR '24) &amp; UFD (CVPR '23)"]
+    SCORE --> PLOT["results/figs/local_curve.png<br/>+ results/local_curve.csv"]
+```
 
 Two pipelines live here:
 
@@ -88,9 +103,7 @@ python scripts/measure_local_curve.py
 python scripts/plot_local_curve.py
 ```
 
-Requires `third_party/NPR/`, `third_party/UFD/`, `third_party/CLIPDet/`,
-`third_party/TruFor/`. Cloned via the proxy in this README's deployment
-notes; see `docs/INSTALL.md` (TODO).
+Requires `third_party/NPR/`, `third_party/UFD/`, and `third_party/CLIPDet/` cloned locally from the upstream CVPR repositories listed in [References](#references).
 
 ## Tests
 
