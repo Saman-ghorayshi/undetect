@@ -82,7 +82,7 @@ any pixel-level perturbation.
 
 The legacy pipeline:
 ```
-python undetect.py input.jpg -o output.jpg --strength medium
+python undetect.py process input.jpg -o output.jpg --strength medium
 ```
 
 The face-swap (legitimate core):
