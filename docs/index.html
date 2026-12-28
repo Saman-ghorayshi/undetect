@@ -83,7 +83,8 @@
   .hero p { color: var(--muted); font-size: 14.5px; max-width: 680px; margin-top: 10px; }
 
   .bench { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.78fr); gap: 18px; align-items: start; margin-bottom: 36px; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px; margin-bottom: 16px; }
+  .bench > * { min-width: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px; margin-bottom: 16px; min-width: 0; max-width: 100%; }
   .panel-hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 
   .upload-zone {
