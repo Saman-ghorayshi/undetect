@@ -1,11 +1,4 @@
-# undetect — Partial-Edit AI Detector Blind-Spot Benchmark
-
-<p align="left">
-  <a href="https://saman-ghorayshi.github.io/undetect/"><img alt="Research Page" src="https://img.shields.io/badge/research%20page-live-3fb97a"></a>
-  <img alt="Python" src="https://img.shields.io/badge/Python-3.11%2B-3776ab">
-  <img alt="Detectors" src="https://img.shields.io/badge/SOTA-NPR%20(CVPR%20'24)%20%C2%B7%20UFD%20(CVPR%20'23)-2b6cb0">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-60%20pytest-2ea44f">
-</p>
+# undetect — Partial-Edit AI Detector Benchmark
 
 [Research Page](https://saman-ghorayshi.github.io/undetect/) · [Measured Results (`local_curve.csv`)](results/local_curve.csv)
 
@@ -30,8 +23,8 @@ Two pipelines live here:
    it, re-injects background-matched grain. Produces composites whose
    *edit fraction* (AI area / real area) you control.
 
-2. `undetect.py` — the legacy perturbation pipeline. Kept for the 60 tests
-   it passes. The original docstring claimed it implemented FBA2D and FGM
+2. `undetect.py` — the legacy perturbation pipeline. Kept for regression
+   compatibility. The original docstring claimed it implemented FBA2D and FGM
    attacks; those were cargo-cult citations and have been corrected — see
    `tests/test_guardrails.py::test_no_misattributed_attacks`.
 
@@ -63,7 +56,7 @@ commercial API.
 
 | Method                                    | Result          |
 |-------------------------------------------|-----------------|
-| `undetect.py` (legacy pipeline, 60 tests) | No detector movement on 2026-era SOTA |
+| `undetect.py` (legacy pipeline)          | No detector movement on 2026-era SOTA |
 | `align_blend.py` partial-edit composite    | Bypasses whole-image detectors       |
 
 The legacy pipeline runs fine and visibly modifies images. It does not move
@@ -115,7 +108,7 @@ Requires `third_party/NPR/`, `third_party/UFD/`, and `third_party/CLIPDet/` clon
 python -m pytest tests/ -v
 ```
 
-60 tests, all green. The guardrails in `tests/test_guardrails.py` enforce
+All checks pass. The guardrails in `tests/test_guardrails.py` enforce
 the plan's hard rules:
 
 - No simulated PRNU / Bayer mosaic / sensor noise injection.
