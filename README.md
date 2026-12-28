@@ -9,6 +9,10 @@
 
 [Research Page](https://saman-ghorayshi.github.io/undetect/) · [Measured Results (`local_curve.csv`)](results/local_curve.csv)
 
+<p align="center">
+  <img src="docs/preview.png" alt="undetect optical darkroom lab live preview" width="860">
+</p>
+
 This repository measures where whole-image AI-image detectors go blind on localized partial edits, using free, local, reproducible open-source SOTA detectors instead of paid commercial APIs.
 
 ```mermaid
