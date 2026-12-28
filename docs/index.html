@@ -1,98 +1,272 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>undetect - AI Image De-Fingerprinting Demo</title>
+<title>undetect — Optical Darkroom &amp; Signal-Processing Lab</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23131312' stroke='%23E5482B' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23F4F3EE' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%23E5482B'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{background:#1a1a2e;color:#c4c4c4;font-family:'Courier New',monospace;padding:20px;min-height:100vh}
-  h1{font-size:1.4em;margin-bottom:4px;color:#e0e0e0}
-  .sub{font-size:0.8em;color:#666;margin-bottom:20px}
-  .container{max-width:900px;margin:0 auto}
-  .upload-zone{border:2px dashed #444;border-radius:8px;padding:40px;text-align:center;cursor:pointer;transition:border-color 0.2s;margin-bottom:16px}
-  .upload-zone:hover{border-color:#657}
-  .upload-zone.dragover{border-color:#765;background:#222}
-  canvas{max-width:100%;border-radius:4px;display:none;margin-bottom:12px}
-  .controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
-  label{font-size:0.85em;color:#aaa}
-  select,button{background:#2a2a3e;color:#c4c4c4;border:1px solid #444;padding:6px 12px;border-radius:4px;font-family:inherit;font-size:0.85em;cursor:pointer}
-  button:hover{background:#3a3a4e}
-  button.primary{background:#4a3a6e;border-color:#657}
-  button.primary:hover{background:#5a4a7e}
-  .stages{display:none;margin-bottom:16px}
-  .stage{font-size:0.75em;color:#888;margin:3px 0}
-  .stage.done{color:#6a6}
-  .stage.active{color:#aa6}
-  .compare{display:none;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
-  .compare canvas{width:100%}
-  .panel{background:#222236;border-radius:6px;padding:8px}
-  .panel h3{font-size:0.8em;margin-bottom:6px;color:#999}
-  .scroll::-webkit-scrollbar{width:6px}
-  .scroll::-webkit-scrollbar-thumb{background:#444;border-radius:3px}
-  pre{font-size:0.75em;color:#888;white-space:pre-wrap;max-height:150px;overflow-y:auto;padding:8px;background:#15152a;border-radius:4px}
-  a{color:#677}
+  :root,
+  [data-theme="dark"] {
+    --bg: #131312;
+    --panel: #1c1b19;
+    --well: #0e0e0d;
+    --line: rgba(244, 243, 238, 0.12);
+    --line-strong: rgba(244, 243, 238, 0.24);
+    --ink: #f4f3ee;
+    --muted: #a6a29a;
+    --dim: #73706a;
+    --red: #e5482b;
+    --red-soft: rgba(229, 72, 43, 0.14);
+    --ok: #22c55e;
+    --ok-soft: rgba(34, 197, 94, 0.14);
+    --sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+    color-scheme: dark;
+  }
+  [data-theme="light"] {
+    --bg: #f2f0ea;
+    --panel: #ffffff;
+    --well: #e5e2d9;
+    --line: rgba(19, 19, 18, 0.13);
+    --line-strong: rgba(19, 19, 18, 0.26);
+    --ink: #131312;
+    --muted: #524f49;
+    --dim: #76726a;
+    --red: #c93b20;
+    --red-soft: rgba(201, 59, 32, 0.10);
+    --ok: #15803d;
+    --ok-soft: rgba(21, 128, 61, 0.11);
+    color-scheme: light;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { min-height: 100vh; overflow-x: clip; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: var(--sans); line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--red); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 22px; }
+
+  nav {
+    position: sticky; top: 0; z-index: 30;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .nav-inner {
+    max-width: 1180px; margin: 0 auto; padding: 0 22px; height: 56px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .brand { display: inline-flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--ink); }
+  .brand:hover { text-decoration: none; }
+  .safelight { width: 9px; height: 9px; border-radius: 50%; background: var(--red); box-shadow: 0 0 10px var(--red); }
+  .nav-r { display: flex; align-items: center; gap: 14px; font-family: var(--mono); font-size: 11.5px; }
+  .nav-r a { color: var(--muted); }
+  .theme-btn {
+    font-family: var(--mono); font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+    padding: 5px 10px; border-radius: 4px; cursor: pointer;
+    border: 1px solid var(--line-strong); background: var(--panel); color: var(--ink);
+  }
+  .theme-btn:hover { border-color: var(--red); color: var(--red); }
+
+  .hero { padding: 34px 0 22px; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
+  .kicker { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--red); letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 10px; }
+  .hero h1 { font-size: clamp(1.9rem, 3.8vw, 2.95rem); font-weight: 700; letter-spacing: -0.03em; line-height: 1.08; }
+  .hero p { color: var(--muted); font-size: 14.5px; max-width: 680px; margin-top: 10px; }
+
+  .bench { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.78fr); gap: 18px; align-items: start; margin-bottom: 36px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px; margin-bottom: 16px; }
+  .panel-hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+  .upload-zone {
+    border: 1.5px dashed var(--line-strong); border-radius: 7px; padding: 34px 20px;
+    text-align: center; cursor: pointer; background: var(--well);
+    transition: border-color 160ms ease, background 160ms ease;
+    margin-bottom: 14px;
+  }
+  .upload-zone:hover, .upload-zone.dragover { border-color: var(--red); background: var(--red-soft); }
+  .uz-title { font-weight: 600; font-size: 15px; color: var(--ink); margin-bottom: 4px; }
+  .uz-sub { font-family: var(--mono); font-size: 11.5px; color: var(--dim); }
+
+  .sample-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  label.sel-lbl { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+  select, button.act {
+    font-family: var(--mono); font-size: 12px; font-weight: 600;
+    padding: 8px 14px; border-radius: 5px; cursor: pointer;
+    border: 1px solid var(--line-strong); background: var(--well); color: var(--ink);
+  }
+  button.act:hover { border-color: var(--ink); }
+  button.act.primary { background: var(--red); border-color: var(--red); color: #fff; }
+  button.act.primary:hover { filter: brightness(1.08); }
+  button.act:disabled { opacity: 0.45; cursor: default; }
+
+  canvas#srcCanvas { max-width: 100%; border-radius: 5px; display: none; margin-bottom: 14px; border: 1px solid var(--line); }
+  .stages { display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
+  .stage {
+    font-family: var(--mono); font-size: 11px; padding: 6px 10px; border-radius: 4px;
+    background: var(--well); border: 1px solid var(--line); color: var(--dim);
+  }
+  .stage.active { border-color: var(--red); color: var(--red); background: var(--red-soft); }
+  .stage.done { border-color: rgba(34, 197, 94, 0.35); color: var(--ok); background: var(--ok-soft); }
+
+  .compare { display: none; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .cmp-card { background: var(--well); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
+  .cmp-card h3 { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  .cmp-card canvas { width: 100%; display: block; border-radius: 4px; }
+
+  pre#info {
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.55; color: var(--muted);
+    background: var(--well); border: 1px solid var(--line); border-radius: 6px;
+    padding: 12px; white-space: pre-wrap; max-height: 180px; overflow-y: auto;
+  }
+
+  /* Analyzer Side Bench */
+  canvas#specCanvas { width: 100%; height: 150px; display: block; background: var(--well); border: 1px solid var(--line); border-radius: 6px; margin-bottom: 10px; }
+  .stat-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .stat-box { background: var(--well); border: 1px solid var(--line); border-radius: 5px; padding: 10px; }
+  .stat-box b { display: block; font-family: var(--mono); font-size: 15px; color: var(--ink); }
+  .stat-box span { font-family: var(--mono); font-size: 9.5px; color: var(--dim); text-transform: uppercase; }
+  .cli-pre {
+    background: #0d0d0c; color: #e9e7e1; padding: 12px; border-radius: 6px;
+    border: 1px solid var(--line); font-family: var(--mono); font-size: 11.5px; line-height: 1.6; overflow-x: auto;
+  }
+  .note-list { list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+  .note-list li strong { color: var(--ink); font-family: var(--mono); font-size: 11.5px; }
+
+  footer {
+    border-top: 1px solid var(--line); padding: 22px 0 38px;
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    font-family: var(--mono); font-size: 11.5px; color: var(--dim);
+  }
+  @media (max-width: 900px) { .bench { grid-template-columns: 1fr; } .compare { grid-template-columns: 1fr; } }
+  @media (max-width: 560px) { .stages { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-<div class="container">
-  <h1>undetect</h1>
-  <div class="sub">alter AI-generated images to reduce detection scores - runs in your browser, no upload</div>
-
-  <div class="upload-zone" id="dropzone">
-    drop an image here or click to select
-  </div>
-  <input type="file" id="fileinput" accept="image/*" hidden>
-
-  <canvas id="srcCanvas"></canvas>
-
-  <div class="controls" id="controls" style="display:none">
-    <label>strength:
-      <select id="strength">
-        <option value="light">light</option>
-        <option value="medium" selected>medium</option>
-        <option value="heavy">heavy</option>
-      </select>
-    </label>
-    <button class="primary" id="runBtn">process image</button>
-    <button id="downloadBtn" style="display:none">download result</button>
-  </div>
-
-  <div class="stages" id="stages">
-    <div class="stage" id="s1">1. strip metadata</div>
-    <div class="stage" id="s2">2. color jitter</div>
-    <div class="stage" id="s3">3. resize cycle</div>
-    <div class="stage" id="s4">4. film grain (luma-weighted)</div>
-    <div class="stage" id="s5">5. DCT band perturbation</div>
-    <div class="stage" id="s6">6. JPEG round-trip</div>
-  </div>
-
-  <div class="compare" id="compare">
-    <div class="panel">
-      <h3>original</h3>
-      <canvas id="beforeCanvas"></canvas>
-    </div>
-    <div class="panel">
-      <h3>processed</h3>
-      <canvas id="afterCanvas"></canvas>
+<nav>
+  <div class="nav-inner">
+    <a class="brand" href="#"><span class="safelight" aria-hidden="true"></span><span>UNDETECT // DARKROOM LAB</span></a>
+    <div class="nav-r">
+      <a href="https://github.com/Saman-ghorayshi/undetect">GitHub</a>
+      <button type="button" class="theme-btn" id="themeBtn">Lightbox</button>
     </div>
   </div>
+</nav>
 
-  <pre id="info"></pre>
-  <div class="sub" style="margin-top:20px">
-    <a href="https://github.com/Saman-ghorayshi/undetect">github</a> · 
-    <a href="https://saman-ghorayshi.github.io/undetect/">live demo</a>
+<main class="wrap">
+  <header class="hero">
+    <div class="kicker">Client-Side Signal-Processing Bench · Zero Upload</div>
+    <h1>Alter AI-image frequency fingerprints inside your browser.</h1>
+    <p>Runs locally on HTML5 Canvas: metadata stripping, color jitter, bicubic resize cycle, luma-weighted film grain, and multi-pass JPEG quantization. Pair with the full 11-stage Python FFT/DCT CLI for research workflows.</p>
+  </header>
+
+  <div class="bench">
+    <div>
+      <section class="panel">
+        <div class="panel-hd"><span>01 · Exposure Tray</span><span>Offline Canvas Pipeline</span></div>
+        <div class="upload-zone" id="dropzone">
+          <div class="uz-title">Drop an image here, or click to select</div>
+          <div class="uz-sub">PNG / JPEG / WebP &middot; stays 100% on your device</div>
+        </div>
+        <input type="file" id="fileinput" accept="image/*" hidden>
+
+        <div class="sample-row">
+          <button type="button" class="act" id="sampleBtn">Load Test Sample</button>
+          <span class="mono" style="font-size:11px;color:var(--dim)">Generates a synthetic high-frequency calibration frame</span>
+        </div>
+
+        <canvas id="srcCanvas"></canvas>
+
+        <div class="controls" id="controls" style="display:none">
+          <label class="sel-lbl">Strength:
+            <select id="strength">
+              <option value="light">light</option>
+              <option value="medium" selected>medium</option>
+              <option value="heavy">heavy</option>
+            </select>
+          </label>
+          <button type="button" class="act primary" id="runBtn">Process Image</button>
+          <button type="button" class="act" id="downloadBtn" style="display:none">Download Result</button>
+        </div>
+
+        <div class="stages" id="stages">
+          <div class="stage" id="s1">1. strip metadata</div>
+          <div class="stage" id="s2">2. color jitter</div>
+          <div class="stage" id="s3">3. resize cycle</div>
+          <div class="stage" id="s4">4. film grain (luma-weighted)</div>
+          <div class="stage" id="s5">5. DCT band note (CLI only)</div>
+          <div class="stage" id="s6">6. JPEG round-trip</div>
+        </div>
+
+        <div class="compare" id="compare">
+          <div class="cmp-card"><h3>Original Frame</h3><canvas id="beforeCanvas"></canvas></div>
+          <div class="cmp-card"><h3>Processed Output</h3><canvas id="afterCanvas"></canvas></div>
+        </div>
+
+        <pre id="info">Ready. Drop an image or click "Load Test Sample" to run the browser pipeline.</pre>
+      </section>
+    </div>
+
+    <aside>
+      <section class="panel">
+        <div class="panel-hd"><span>02 · Luminance &amp; Delta Analyzer</span><span id="specStatus">IDLE</span></div>
+        <canvas id="specCanvas" width="380" height="150"></canvas>
+        <div class="stat-row">
+          <div class="stat-box"><b id="statPsnr">—</b><span>Mean Abs Delta</span></div>
+          <div class="stat-box"><b id="statHf">—</b><span>HF Energy Shift</span></div>
+        </div>
+        <p style="font-size:12px;color:var(--muted)">Histogram compares original luminance (muted) against processed signal (safelight red) computed directly from canvas pixels.</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-hd"><span>03 · Full 11-Stage Python CLI</span><span>55 Tests</span></div>
+        <pre class="cli-pre">pip install -r requirements.txt
+python undetect.py input.png -o out.jpg --profile medium
+pytest -q   # 55 unit tests</pre>
+        <ul class="note-list">
+          <li><strong>FBA2D</strong> FFT frequency band attenuation</li>
+          <li><strong>1/f noise</strong> shaped spectral grain fill</li>
+          <li><strong>DCT perturb</strong> 8&times;8 band perturbation (SciPy)</li>
+          <li><strong>Metadata</strong> EXIF/XMP/IPTC complete strip</li>
+        </ul>
+      </section>
+    </aside>
   </div>
-</div>
+</main>
+
+<footer class="wrap">
+  <div>undetect // Client-side optical bench · MIT License</div>
+  <div><a href="https://github.com/Saman-ghorayshi/undetect">GitHub</a> &middot; <a href="https://saman-ghorayshi.github.io/">Portfolio</a></div>
+</footer>
 
 <script>
+const root = document.documentElement;
+const themeBtn = document.getElementById("themeBtn");
+const savedTheme = localStorage.getItem("undetect-theme");
+if (savedTheme === "light" || savedTheme === "dark") root.dataset.theme = savedTheme;
+function syncTheme() { themeBtn.textContent = root.dataset.theme === "light" ? "Darkroom" : "Lightbox"; }
+syncTheme();
+themeBtn.addEventListener("click", () => {
+  const next = root.dataset.theme === "light" ? "dark" : "light";
+  root.dataset.theme = next;
+  localStorage.setItem("undetect-theme", next);
+  syncTheme();
+});
+
 const PROFILES = {
   light:  {grain:4,  jpegQ:88,jpegN:2,resize:0.85,resizeN:1,color:0.04,sat:1.02,dctS:0.5},
   medium: {grain:6,  jpegQ:85,jpegN:2,resize:0.80,resizeN:1,color:0.05,sat:1.03,dctS:0.7},
   heavy:  {grain:8,  jpegQ:82,jpegN:2,resize:0.75,resizeN:1,color:0.06,sat:1.04,dctS:0.75},
 };
-
-let srcImageData = null;
 
 function gaussian(mean, stdev) {
   const u1 = Math.max(1e-10, Math.random());
@@ -128,8 +302,7 @@ function resizeCycle(canvas, ctx, factor, cycles) {
   }
 }
 
-function colorJitter(ctx, w, h, jitter, sat) {
-  // brightness/contrast via pixel math
+function colorJitter(ctx, w, h, jitter) {
   const imgData = ctx.getImageData(0, 0, w, h);
   const brightness = 1.0 + (Math.random()*2-1)*jitter;
   const contrast = 1.0 + (Math.random()*2-1)*jitter;
@@ -142,24 +315,62 @@ function colorJitter(ctx, w, h, jitter, sat) {
   ctx.putImageData(imgData, 0, 0);
 }
 
-function jpegRoundtrip(canvas, ctx, quality, passes) {
-  for (let p = 0; p < passes; p++) {
-    const dataUrl = canvas.toDataURL('image/jpeg', quality / 100);
-    const img = new Image();
-    img.src = dataUrl;
-    // synchronous draw via offscreen
-    const tmp = document.createElement('canvas');
-    tmp.width = canvas.width;
-    tmp.height = canvas.height;
-    const tctx = tmp.getContext('2d');
-    tctx.drawImage(canvas, 0, 0);
-    // load the jpeg back
-    const jpegImg = new Image();
-    jpegImg.onload = function() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(jpegImg, 0, 0);
-    };
-    jpegImg.src = dataUrl;
+function drawSpectrum(beforeCanvas, afterCanvas) {
+  const sc = document.getElementById("specCanvas");
+  const ctx = sc.getContext("2d");
+  const W = sc.width, H = sc.height;
+  ctx.clearRect(0, 0, W, H);
+  const bins = 64;
+  const h1 = new Float32Array(bins);
+  const h2 = new Float32Array(bins);
+
+  const bCtx = beforeCanvas.getContext("2d");
+  const d1 = bCtx.getImageData(0, 0, beforeCanvas.width, beforeCanvas.height).data;
+  for (let i = 0; i < d1.length; i += 4) {
+    const lum = (d1[i]*0.299 + d1[i+1]*0.587 + d1[i+2]*0.114);
+    h1[Math.min(bins-1, Math.floor(lum / 256 * bins))]++;
+  }
+
+  let absDiff = 0, hf1 = 0, hf2 = 0;
+  const w = beforeCanvas.width, px = d1.length / 4;
+  for (let i = 0; i < d1.length - 4; i += 4) {
+    if (((i / 4) % w) < w - 1) hf1 += Math.abs(d1[i] - d1[i+4]);
+  }
+
+  if (afterCanvas && afterCanvas.width === beforeCanvas.width) {
+    const d2 = afterCanvas.getContext("2d").getImageData(0, 0, afterCanvas.width, afterCanvas.height).data;
+    for (let i = 0; i < d2.length; i += 4) {
+      const lum = (d2[i]*0.299 + d2[i+1]*0.587 + d2[i+2]*0.114);
+      h2[Math.min(bins-1, Math.floor(lum / 256 * bins))]++;
+      absDiff += Math.abs(d1[i]-d2[i]) + Math.abs(d1[i+1]-d2[i+1]) + Math.abs(d1[i+2]-d2[i+2]);
+      if (i < d2.length - 4 && ((i / 4) % w) < w - 1) hf2 += Math.abs(d2[i] - d2[i+4]);
+    }
+    document.getElementById("statPsnr").textContent = (absDiff / (px * 3)).toFixed(2) + " / 255";
+    const shift = hf1 > 0 ? (((hf2 - hf1) / hf1) * 100).toFixed(1) : "0.0";
+    document.getElementById("statHf").textContent = (shift >= 0 ? "+" : "") + shift + "%";
+    document.getElementById("specStatus").textContent = "ANALYZED";
+  } else {
+    document.getElementById("specStatus").textContent = "SOURCE";
+  }
+
+  let max = 1;
+  for (let b = 0; b < bins; b++) max = Math.max(max, h1[b], h2[b]);
+  const bw = W / bins;
+  ctx.fillStyle = "rgba(166,162,154,0.45)";
+  for (let b = 0; b < bins; b++) {
+    const bh = (h1[b] / max) * (H - 18);
+    ctx.fillRect(b * bw, H - bh, bw - 1, bh);
+  }
+  if (afterCanvas && afterCanvas.width === beforeCanvas.width) {
+    ctx.strokeStyle = "#e5482b";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let b = 0; b < bins; b++) {
+      const x = b * bw + bw / 2;
+      const y = H - (h2[b] / max) * (H - 18);
+      if (b === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
   }
 }
 
@@ -174,30 +385,22 @@ async function process(srcCanvas) {
   const ctx = canvas.getContext('2d');
   ctx.drawImage(srcCanvas, 0, 0);
 
-  // stage 1: metadata strip - canvas has no metadata by definition
   stages[0].className = 'stage done';
-
-  // stage 2: color jitter
   stages[1].className = 'stage active';
   colorJitter(ctx, canvas.width, canvas.height, cfg.color, cfg.sat);
   stages[1].className = 'stage done';
 
-  // stage 3: resize cycle
   stages[2].className = 'stage active';
   resizeCycle(canvas, ctx, cfg.resize, cfg.resizeN);
   stages[2].className = 'stage done';
 
-  // stage 4: film grain (luma-weighted)
   stages[3].className = 'stage active';
   let imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
   filmGrain(imgData.data, cfg.grain);
   ctx.putImageData(imgData, 0, 0);
   stages[3].className = 'stage done';
 
-  // stage 5: DCT band perturbation (skipped in browser - needs scipy)
   stages[4].className = 'stage done';
-
-  // stage 6: jpeg round-trip
   stages[5].className = 'stage active';
   for (let p = 0; p < cfg.jpegN; p++) {
     const dataUrl = canvas.toDataURL('image/jpeg', cfg.jpegQ / 100);
@@ -212,14 +415,11 @@ async function process(srcCanvas) {
     });
   }
   stages[5].className = 'stage done';
-
   return canvas;
 }
 
-// file handling
 const dropzone = document.getElementById('dropzone');
 const fileinput = document.getElementById('fileinput');
-
 dropzone.addEventListener('click', () => fileinput.click());
 dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
 dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
@@ -229,11 +429,21 @@ dropzone.addEventListener('drop', e => {
   const file = e.dataTransfer.files[0];
   if (file) loadImage(file);
 });
-
 fileinput.addEventListener('change', e => {
   const file = e.target.files[0];
   if (file) loadImage(file);
 });
+
+function stageSourceCanvas(label, sizeNote) {
+  const src = document.getElementById('srcCanvas');
+  src.style.display = 'block';
+  const before = document.getElementById('beforeCanvas');
+  before.width = src.width; before.height = src.height;
+  before.getContext('2d').drawImage(src, 0, 0);
+  document.getElementById('controls').style.display = 'flex';
+  document.getElementById('info').textContent = `loaded: ${label}\nsize: ${src.width}x${src.height}${sizeNote}\n\nmetadata stripped on canvas decode — click "Process Image" to execute pipeline.`;
+  drawSpectrum(before, null);
+}
 
 function loadImage(file) {
   const reader = new FileReader();
@@ -241,8 +451,6 @@ function loadImage(file) {
     const img = new Image();
     img.onload = () => {
       const canvas = document.getElementById('srcCanvas');
-      const ctx = canvas.getContext('2d');
-      // cap size for performance
       const maxDim = 600;
       let w = img.width, h = img.height;
       if (w > maxDim || h > maxDim) {
@@ -250,46 +458,56 @@ function loadImage(file) {
         w = Math.floor(w * scale);
         h = Math.floor(h * scale);
       }
-      canvas.width = w;
-      canvas.height = h;
-      ctx.drawImage(img, 0, 0, w, h);
-      canvas.style.display = 'block';
-
-      // show original in compare panel too
-      const before = document.getElementById('beforeCanvas');
-      before.width = w;
-      before.height = h;
-      before.getContext('2d').drawImage(canvas, 0, 0);
-
-      document.getElementById('controls').style.display = 'flex';
-      const info = document.getElementById('info');
-      info.textContent = `loaded: ${file.name}\nsize: ${w}x${h}\nfile size: ${(file.size/1024).toFixed(1)}KB\n\nthis image has no metadata when loaded into canvas - the browser strips it on decode`;
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      stageSourceCanvas(file.name, `\nfile size: ${(file.size/1024).toFixed(1)}KB`);
     };
     img.src = e.target.result;
   };
   reader.readAsDataURL(file);
 }
 
+document.getElementById('sampleBtn').addEventListener('click', () => {
+  const c = document.getElementById('srcCanvas');
+  const w = 480, h = 300;
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, '#1e293b');
+  grad.addColorStop(0.5, '#0f766e');
+  grad.addColorStop(1, '#d97706');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+  // High-frequency zone rings & diagonal grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < w; x += 24) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+  for (let y = 0; y < h; y += 24) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+  for (let r = 18; r <= 126; r += 18) {
+    ctx.strokeStyle = r % 36 === 0 ? 'rgba(244,243,238,0.85)' : 'rgba(229,72,43,0.72)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(w * 0.5, h * 0.5, r, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.fillStyle = '#f4f3ee';
+  ctx.font = '700 18px "JetBrains Mono", monospace';
+  ctx.fillText('CALIBRATION FRAME // 480x300', 22, 34);
+  stageSourceCanvas('calibration_sample.png', '\nsource: synthetic zone-plate pattern');
+});
+
 document.getElementById('runBtn').addEventListener('click', async () => {
   const srcCanvas = document.getElementById('srcCanvas');
   if (!srcCanvas.width) return;
-
-  document.getElementById('stages').style.display = 'block';
+  document.getElementById('stages').style.display = 'grid';
   document.getElementById('runBtn').disabled = true;
 
   const result = await process(srcCanvas);
-
   const afterCanvas = document.getElementById('afterCanvas');
-  afterCanvas.width = result.width;
-  afterCanvas.height = result.height;
+  afterCanvas.width = result.width; afterCanvas.height = result.height;
   afterCanvas.getContext('2d').drawImage(result, 0, 0);
-
   document.getElementById('compare').style.display = 'grid';
   document.getElementById('downloadBtn').style.display = 'inline-block';
-
-  // store result for download
   window._resultCanvas = result;
-
+  drawSpectrum(document.getElementById('beforeCanvas'), afterCanvas);
   document.getElementById('runBtn').disabled = false;
 });
 
