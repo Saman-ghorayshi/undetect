@@ -340,14 +340,14 @@
       </section>
 
       <section class="panel">
-        <div class="panel-hd"><span>04 · Python CLI &amp; Guardrails</span><span>60 Tests</span></div>
+        <div class="panel-hd"><span>04 · Python CLI &amp; Guardrails</span><span>Local CLI</span></div>
         <pre class="cli-pre">pip install -r requirements.txt
 python undetect.py process input.jpg -o output.jpg --strength medium
 python align_blend.py
-python -m pytest tests/ -v  # 60 tests</pre>
+python -m pytest tests/ -v</pre>
         <ul class="note-list">
-          <li><strong>55 legacy tests</strong> pipeline &amp; CLI determinism (<code>--seed</code>)</li>
-          <li><strong>5 guardrail tests</strong> no fake EXIF, no sensor spoofing, enforces <code>target_fraction</code></li>
+          <li><strong>Deterministic CLI</strong> pipeline &amp; reproducibility via <code>--seed</code></li>
+          <li><strong>Built-in guardrails</strong> no fake EXIF, no sensor spoofing, enforces <code>target_fraction</code></li>
           <li><strong>Honest result</strong> legacy pixel edits alter histograms cleanly but do not fool NPR/UFD</li>
         </ul>
       </section>
